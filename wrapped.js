@@ -728,10 +728,10 @@
       const rest = res.list.slice(1);
       const nm = t.user.name.trim();
       const said = /[.!?]$/.test(nm) ? nm : `${nm}.`;
-      el.dataset.shareLabel = 'My Are.na twin is';
+      el.dataset.shareLabel = 'Are.na twin';
       el.dataset.sharePost = `My Are.na twin is ${said}`;
       el.dataset.shareCaption = `${plural(n, 'block')} we both saved`;
-      side = `${sec('Your Are.na twin')}<h2 class="head xl">${esc(said)}</h2>
+      side = `${sec('Your Are.na twin')}<h2 class="head xl" data-share="${esc(`My Are.na twin is ${said}`)}">Your Are.na twin is ${esc(said)}</h2>
         <p class="quip" data-share="${esc(`We saved the same ${plural(n, 'block')} this year. Neither of us knew.`)}">You both saved the same ${plural(n, 'block')} this year. ${quip}</p>
         ${t.topChan ? `<p class="quip">They keep them in ${esc(t.topChan)}.</p>` : ''}
         ${rest.length ? `<p class="sec" style="margin-top:18px">Also close</p><ul class="people">${rest.map((x) => `<li>${avatar(x.user)}<b>${esc(x.user.name)}</b><span>${fmt(x.ids.length)} shared</span></li>`).join('')}</ul>` : ''}
