@@ -3,9 +3,28 @@
 (() => {
   const API = 'https://api.are.na/v3';
   const params = new URLSearchParams(location.search);
-  const YEAR = Number(params.get('year')) || new Date().getFullYear();
+  const NOW_YEAR = new Date().getFullYear();
+  const FIRST_YEAR = 2011; // Are.na's oldest channels start here
+  let YEAR = Math.min(NOW_YEAR, Math.max(FIRST_YEAR, Number(params.get('year')) || NOW_YEAR));
   const $ = (id) => document.getElementById(id);
-  $('year-label').textContent = YEAR;
+  // the year in the title is a dropdown: pick any year back to the start of Are.na
+  const yearOptions = () => Array.from({ length: NOW_YEAR - FIRST_YEAR + 1 }, (_, i) => NOW_YEAR - i)
+    .map((y) => `<option value="${y}"${y === YEAR ? ' selected' : ''}>${y}</option>`).join('');
+  const yearPicker = () => `<select class="year-pick" aria-label="Year">${yearOptions()}</select>`;
+  $('year-label').outerHTML = yearPicker();
+  function setYear(y) {
+    YEAR = Number(y);
+    document.querySelectorAll('.year-pick').forEach((el) => { el.value = YEAR; });
+    const q = new URLSearchParams(location.search);
+    if (YEAR === NOW_YEAR) q.delete('year'); else q.set('year', YEAR);
+    history.replaceState(null, '', q.toString() ? `?${q}` : location.pathname);
+  }
+  document.addEventListener('change', (e) => {
+    if (!e.target.matches('.year-pick')) return;
+    setYear(e.target.value);
+    // already looking at someone's year: read the new one for them
+    if (who && !$('story').hidden) run(who.slug);
+  });
 
   // ---------- small helpers ----------
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -291,6 +310,7 @@
   }
   const avatar = (m) => `<span class="av">${m.avatar ? `<img src="${esc(m.avatar)}" alt="">` : esc(m.initials || m.slug[0])}</span>`;
   const spread = (list, k) => { if (list.length <= k) return list; const step = list.length / k; return Array.from({ length: k }, (_, i) => list[Math.floor(i * step)]); };
+  const aBlock = (b) => { const t = { Image: 'image', Link: 'link', Text: 'text', Attachment: 'file', Embed: 'video' }[b.type] || 'block'; return `${/^[aeiou]/.test(t) ? 'An' : 'A'} ${t} block`; };
   const firstName = (u) => (u.name || u.slug).split(' ')[0];
   const barChart = (vals, hi, axis, spreadAxis) => {
     const max = Math.max(1, ...vals);
@@ -349,7 +369,7 @@
       : dayN === 1 ? `${clock(first.d)} on New Year's Day. You didn't even let the year load.`
       : dayN <= 7 ? `Day ${dayN}. Barely a pause.`
       : `It took you ${dayN} days to connect anything. Fashionably late.`;
-    add('The first one', `${sec('The first one')}<h2 class="head">${esc(shown(first.title) || `A ${first.type.toLowerCase()} block`)}</h2><p class="quip">${firstQuip}</p>
+    add('The first one', `${sec('The first one')}<h2 class="head">${esc(shown(first.title) || aBlock(first))}</h2><p class="quip">${firstQuip}</p>
       ${info([['Date', longDate(first.d)], ['Time', clock(first.d)], ['Into', esc(ch(first.ch).title)], first.host && ['From', esc(sourceName(first.host))]])}`,
       blocks([first], 'solo', false));
 
@@ -498,7 +518,7 @@
 
     // latest
     const last = a.saves[a.saves.length - 1];
-    add('The latest', `${sec('The latest')}<h2 class="head">${esc(shown(last.title) || `A ${last.type.toLowerCase()} block`)}</h2>
+    add('The latest', `${sec('The latest')}<h2 class="head">${esc(shown(last.title) || aBlock(last))}</h2>
       <p class="quip">${new Date().getFullYear() === YEAR ? 'Your most recent one. The year isn\'t over and neither are you.' : 'The last block of the year. A fitting send-off.'}</p>
       ${info([['Date', longDate(last.d)], ['Time', clock(last.d)], ['Into', esc(ch(last.ch).title)]])}`,
       blocks([last], 'solo', false));
@@ -520,7 +540,7 @@
     [...$('cards').children].forEach((c, k) => c.classList.toggle('on', k === idx));
     [...$('progress').children].forEach((p, k) => p.classList.toggle('done', k <= idx));
     [...$('view').querySelectorAll('button')].forEach((b, k) => b.setAttribute('aria-current', k === idx));
-    $('crumbs').innerHTML = `Are.na<i>/</i>${esc(who.name || who.slug)}<i>/</i>${YEAR}<i>/</i><b>${esc(list[idx].name)}</b>`;
+    $('crumbs').innerHTML = `Are.na<i>/</i>${esc(who.name || who.slug)}<i>/</i>${yearPicker()}<i>/</i><b>${esc(list[idx].name)}</b>`;
     $('prev').disabled = idx === 0;
     $('next').disabled = idx === list.length - 1;
     window.scrollTo(0, 0);
@@ -818,6 +838,8 @@
     return (m ? m[1] : v).toLowerCase();
   }
   async function run(slug) {
+    $('story').hidden = true;
+    $('start').hidden = false;
     authed = !!(token && me && me.slug === slug);
     const store = authed ? sessionStorage : localStorage;
     $('error').hidden = true;
@@ -829,6 +851,7 @@
     $('load-count').textContent = '0 blocks';
     $('load-fill').style.width = '0';
     const q = new URLSearchParams(location.search); q.set('u', slug);
+    if (YEAR !== NOW_YEAR) q.set('year', YEAR); else q.delete('year');
     history.replaceState(null, '', `?${q}`);
     try {
       let data = tryStore(() => JSON.parse(store.getItem(cacheKey(slug))));
