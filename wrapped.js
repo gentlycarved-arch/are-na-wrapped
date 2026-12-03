@@ -404,7 +404,7 @@
       : N < 300 ? `About one every ${everyTxt}. A hobby, not a problem.`
       : N < 1200 ? `That's one every ${everyTxt}, sleep included.`
       : `One every ${everyTxt}. Are.na should be paying you rent.`;
-    add('Blocks', `${sec('Blocks connected')}<p class="huge">${fmt(N)}</p><p class="quip">${totalQuip}</p>
+    add('Blocks', `${sec('Blocks connected')}<h2 class="head xl">${plural(N, 'block')} connected.</h2><p class="quip">${totalQuip}</p>
       ${info([['Different blocks', fmt(a.blocks.size)], ['Channels', fmt(a.channelsRank.length)], ['Days you showed up', `${a.byDay.size} of ${a.daysSoFar}`], ['One every', everyTxt]])}`,
       `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 24).map((s) => `<div${privSlugs.has(s.ch) ? ' data-priv' : ''}><img crossorigin="anonymous" src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
 
@@ -478,8 +478,8 @@
       : g.edge === 'now' ? `Nothing since ${longDate(g.fromD)}, though. ${plural(g.len, 'day')} and counting. We miss you.`
       : g.edge === 'end' ? `Then nothing after ${longDate(new Date(g.fromD.getFullYear(), g.fromD.getMonth(), g.fromD.getDate() - 1))}. You saw the year out quietly.`
       : `Your longest silence was ${longDate(g.fromD)} to ${longDate(g.toD)}, ${plural(g.len, 'day')} of nothing. We hope it was a good trip.`;
-    add('Every day', `${sec('Every day of it')}<p class="huge">${a.best.len}</p>
-      <p class="quip">${a.best.len === 1 ? 'day at a time. Never two in a row. Admirable restraint.' : `days in a row, ${longDate(a.best.from)} to ${longDate(a.best.to)}. ${a.best.len >= 14 ? 'That\'s a habit. Some would say a lifestyle.' : 'A good run.'}`}</p>
+    add('Every day', `${sec('Every day of it')}<h2 class="head xl">${a.best.len === 1 ? 'One day at a time.' : `${a.best.len} days in a row.`}</h2>
+      <p class="quip">${a.best.len === 1 ? 'Never two in a row. Admirable restraint.' : `${longDate(a.best.from)} to ${longDate(a.best.to)}. ${a.best.len >= 14 ? 'That\'s a habit. Some would say a lifestyle.' : 'A good run.'}`}</p>
       <p class="quip">${gapTxt}</p>
       ${info([['Longest streak', `${a.best.len} ${a.best.len === 1 ? 'day' : 'days'}`], ['Longest silence', plural(a.gap.len, 'day')], ['Days you showed up', fmt(a.byDay.size)]])}`,
       calendar(a));
@@ -497,12 +497,12 @@
     // new channels and lonely ones
     const lonely = a.channelsRank.filter(([, v]) => v === 1);
     const nc = a.newChannels.length;
-    const ncQuip = nc === 0 ? 'No new channels at all. You know exactly where things go.'
+    const ncQuip = nc === 0 ? 'You know exactly where things go.'
       : nc === 1 ? `Just the one. A careful parent.`
       : nc >= 10 ? (a.daysSoFar / nc < 10 ? 'A new one every few days. Commitment is optional.' : `A new one every ${plural(Math.round(a.daysSoFar / 7 / nc), 'week')}. Commitment is optional.`)
       : 'New ideas needed new homes.';
     const yearCount = Object.fromEntries(a.channelsRank);
-    add('New channels', `${sec('New channels')}<p class="huge">${nc}</p><p class="quip">${nc === 1 ? 'new channel.' : 'new channels.'} ${ncQuip}</p>
+    add('New channels', `${sec('New channels')}<h2 class="head xl">${nc ? `${plural(nc, 'new channel')}.` : 'No new channels.'}</h2><p class="quip">${ncQuip}</p>
       ${lonely.length ? `<p class="quip">${esc(ch(lonely[0][0]).title)} got exactly one block all year${lonely.length > 1 ? `, and so did ${lonely.length - 1} ${lonely.length - 1 === 1 ? 'other' : 'others'}` : ''}. ${lonely.length > 1 ? 'They are' : 'It is'} still waiting.</p>` : ''}
       ${nc ? info(a.newChannels.slice(0, 6).map((c) => { const d = new Date(c.created); return [esc(c.title), `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`]; }), 'Started') : ''}`,
       nc ? `<div class="chans">${a.newChannels.slice(0, 8).map((c) => chanCard(c, yearCount[c.slug] || 0, 'from you')).join('')}</div>` : '');
@@ -580,7 +580,7 @@
     // summary
     const srcTop = src[0]?.[0];
     const mTop = a.makers[0] && a.makers[0][1] >= 3 ? a.makerInfo[a.makers[0][0]] : null;
-    add('Your year', `${sec(`${esc(user.name || user.slug)} · ${YEAR}`)}<p class="huge">${fmt(N)}</p><p class="quip">blocks connected on Are.na in ${YEAR}.</p>
+    add('Your year', `${sec(`${esc(user.name || user.slug)} · ${YEAR}`)}<h2 class="head xl">${plural(N, 'block')} in ${YEAR}.</h2><p class="quip">All connected on Are.na, one at a time.</p>
       ${info([['Top channel', esc(ch(topSlug).title)], ['Busiest month', MONTHS[top]], ['Biggest day', `${longDate(bigD)}, ${fmt(n)}`], ['Your hour', hourName(peak)], ['Longest streak', plural(a.best.len, 'day')], srcTop && ['Top source', esc(srcTop)], mTop && ['Most connected from', esc(mTop.name || mTop.slug)]])}
       <div class="links"><a class="btn go" href="https://www.are.na/${esc(user.slug)}" target="_blank" rel="noopener" style="text-decoration:none">Open your Are.na</a><button class="btn" type="button" data-share>Share this</button><button class="btn" type="button" data-restart>See it again</button><button class="btn" type="button" data-other>Sign out</button></div>`,
       `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 16).map((s) => `<div${privSlugs.has(s.ch) ? ' data-priv' : ''}><img crossorigin="anonymous" src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
@@ -727,11 +727,13 @@
       ctx.fillStyle = C.text; ctx.font = font(200, true);
       y += 190; ctx.fillText(huge, P - 6, y);
     } else if (head) {
-      ctx.fillStyle = C.text; ctx.font = font(72, true);
-      y += 16;
-      const hl = wrapLines(ctx, head, TW, 3);
+      const xl = side.querySelector('.head')?.classList.contains('xl');
+      const hs = xl ? 104 : 72, lh = xl ? 112 : 84;
+      ctx.fillStyle = C.text; ctx.font = font(hs, true);
+      y += xl ? 30 : 16;
+      const hl = wrapLines(ctx, head, TW, xl ? 2 : 3);
       headLines = hl.length;
-      hl.forEach((l) => { y += 84; ctx.fillText(l, P, y); });
+      hl.forEach((l) => { y += lh; ctx.fillText(l, P, y); });
     }
     const quip = shareOf(side.querySelector('.quip'));
     ctx.fillStyle = C.text; ctx.font = font(38);

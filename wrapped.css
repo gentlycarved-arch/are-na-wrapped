@@ -218,3 +218,7 @@ a.btn { text-decoration: none; display: inline-block; }
 .btn.big { height: 48px; padding: 0 22px; font-size: 14px; }
 #signin-box .note { color: var(--muted); font-size: 12.5px; margin: 14px auto 0; max-width: 36ch; }
 #signin-box .signed { margin: 12px 0 0; color: var(--muted); }
+
+/* number and words as one big title: "26 new channels." */
+.head.xl { font-size: 44px; line-height: 1.04; letter-spacing: -0.015em; margin: 14px 0 14px; }
+@media (min-width: 900px) { .head.xl { font-size: 68px; } }
