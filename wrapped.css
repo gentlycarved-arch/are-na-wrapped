@@ -222,6 +222,8 @@ a.btn { text-decoration: none; display: inline-block; }
 /* number and words as one big title: "26 new channels." */
 .head.xl { font-size: 44px; line-height: 1.04; letter-spacing: -0.015em; margin: 14px 0 14px; }
 @media (min-width: 900px) { .head.xl { font-size: 68px; } }
+.head.one { font-size: 30px; line-height: 1.1; letter-spacing: -0.01em; white-space: nowrap; overflow-wrap: normal; }
+@media (min-width: 900px) { .head.one { font-size: 40px; } }
 
 /* roomier text: no lonely last words, a little more air between lines */
 .head, .quip, .lede, .note { text-wrap: pretty; }

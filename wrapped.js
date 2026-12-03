@@ -625,7 +625,19 @@
     $('prev').disabled = idx === 0;
     $('next').disabled = idx === list.length - 1;
     window.scrollTo(0, 0);
+    fitOne();
   }
+  // headings marked .one shrink until they sit on one line; past 18px they may wrap
+  function fitOne() {
+    document.querySelectorAll('.card.on .head.one').forEach((h) => {
+      h.style.fontSize = ''; h.style.whiteSpace = '';
+      if (!h.clientWidth) return; // not laid out yet
+      let fs = parseFloat(getComputedStyle(h).fontSize);
+      while (h.scrollWidth > h.clientWidth + 1 && fs > 18) { fs -= 1; h.style.fontSize = `${fs}px`; }
+      if (h.scrollWidth > h.clientWidth + 1) h.style.whiteSpace = 'normal';
+    });
+  }
+  addEventListener('resize', fitOne);
   let privSlugs = new Set(), privTitles = [];
   function play(a) {
     who = a.user;
@@ -914,7 +926,7 @@
       el.dataset.shareLabel = 'Are.na twin';
       el.dataset.sharePost = `My Are.na twin is ${said}`;
       el.dataset.shareCaption = `${plural(n, 'block')} we both saved`;
-      side = `${sec('Your Are.na twin')}<h2 class="head xl" data-share="${esc(`My Are.na twin is ${said}`)}">Your Are.na twin is ${esc(said)}</h2>
+      side = `${sec('Your Are.na twin')}<h2 class="head one" data-share="${esc(`My Are.na twin is ${said}`)}">Your Are.na twin is ${esc(said)}</h2>
         <p class="quip" data-share="${esc(`We saved the same ${plural(n, 'block')} this year. Neither of us knew.`)}">You both saved the same ${plural(n, 'block')} this year. ${quip}</p>
         ${t.topChan ? `<p class="quip">They keep them in ${esc(t.topChan)}.</p>` : ''}
         ${rest.length ? `<p class="sec" style="margin-top:18px">Also close</p><ul class="people">${rest.map((x) => `<li>${avatar(x.user)}<b>${esc(x.user.name)}</b><span>${fmt(x.ids.length)} shared</span></li>`).join('')}</ul>` : ''}
@@ -925,6 +937,7 @@
     el.querySelector('.side').innerHTML = side;
     el.querySelector('.main').innerHTML = main;
     el.dataset.twinDone = '1';
+    fitOne();
     el.removeAttribute('data-wait');
   }
   $('next').onclick = () => show(idx + 1);
@@ -1069,12 +1082,14 @@
 
     // the headline, then one witty line
     const head = q('.head');
-    const xl = side.querySelector('.head')?.classList.contains('xl');
+    const hc = side.querySelector('.head')?.classList;
+    const xl = hc?.contains('xl'), one = hc?.contains('one');
     if (head) {
-      // big headings shrink to sit on one line (down to 58px); only longer ones wrap
-      let hs = xl ? 96 : 66;
+      // big headings shrink to sit on one line (down to 58px, or 36px for .one); only longer ones wrap
+      let hs = xl ? 96 : one ? 72 : 66;
+      const min = one ? 36 : 58;
       ctx.font = font(hs, true);
-      if (xl) { while (hs > 58 && ctx.measureText(head).width > TW) { hs -= 2; ctx.font = font(hs, true); } }
+      if (xl || one) { while (hs > min && ctx.measureText(head).width > TW) { hs -= 2; ctx.font = font(hs, true); } }
       const lh = Math.round(hs * 1.08);
       ctx.fillStyle = C.text;
       y += xl ? 22 : 14;
