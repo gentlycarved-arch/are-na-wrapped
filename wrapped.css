@@ -231,3 +231,13 @@ a.btn { text-decoration: none; display: inline-block; }
 .sizes { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
 .sizes .btn[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }
 #share-preview { max-height: 62vh; width: auto; max-width: 100%; margin: 0 auto; }
+
+/* your year in colour */
+.palette { display: grid; gap: 6px; }
+.pal-row { display: grid; grid-template-columns: 34px 1fr; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+.pal-row div { display: flex; gap: 4px; flex-wrap: wrap; }
+.pal-row i { width: 20px; height: 20px; display: block; }
+@media (min-width: 900px) { .pal-row i { width: 30px; height: 30px; } }
+.pal-row div { flex-wrap: nowrap; }
+.pal-row i { width: 18px; height: 18px; flex: none; }
+@media (min-width: 900px) { .pal-row i { width: 26px; height: 26px; } }

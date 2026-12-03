@@ -535,6 +535,11 @@
       ${info(a.types.map(([t, v]) => [esc(names[t] || t), fmt(v)]))}`,
       `<div class="blocks">${sample.map((s, i) => block({ ...s, title: '' }, false).replace('</div></div>', `</div><div class="cap">${esc(names[a.types[i][0]] || a.types[i][0])}</div></div>`)).join('')}</div>`);
 
+    // colour: filled in by findColours() while you read
+    add('Your colours', `${sec('Your year in colour')}<h2 class="head">Mixing your colours…</h2>
+      <p class="quip">Reading the colours in your images, month by month.</p>
+      <p class="lede" id="colour-progress"></p>`, '', { colour: true, wait: true });
+
     // people
     const ownP = pct(a.own, N);
     const ownLine = ownP < 15 ? `Only ${fmt(a.own)} of your blocks were your own uploads. The rest you found. Curation is a craft.`
@@ -593,7 +598,11 @@
     // twin: starts as a placeholder; findTwin() fills it in while you read
     add('Your twin', `${sec('Your Are.na twin')}<h2 class="head">Looking for your twin…</h2>
       <p class="quip">Checking who else saved the same things as you. Keep reading, this chapter fills itself in.</p>
-      <p class="lede" id="twin-progress"></p>`, '', { twin: true });
+      <p class="lede" id="twin-progress"></p>`, '', { twin: true, wait: true });
+
+    // who saved you: counted during the twin search, from your own uploads
+    add('Who saved you', `${sec('Who saved you')}<h2 class="head">Counting who saved your blocks…</h2>
+      <p class="quip">This fills in with your twin.</p>`, '', { savedyou: true, wait: true });
 
     // summary
     const srcTop = src[0]?.[0];
@@ -624,13 +633,131 @@
     privSlugs = new Set(priv.map((c) => c.slug));
     privTitles = priv.map((c) => c.title).filter(Boolean).sort((x, y) => y.length - x.length);
     list = cards(a);
-    $('cards').innerHTML = list.map((c) => `<section class="card"${c.twin ? ' data-twin' : ''}><div class="side">${c.side}</div><div class="main">${c.main}</div></section>`).join('');
+    $('cards').innerHTML = list.map((c) => `<section class="card"${c.twin ? ' data-twin' : ''}${c.colour ? ' data-colour' : ''}${c.savedyou ? ' data-savedyou' : ''}${c.wait ? ' data-wait' : ''}><div class="side">${c.side}</div><div class="main">${c.main}</div></section>`).join('');
     $('progress').innerHTML = list.map(() => '<span></span>').join('');
     $('view').innerHTML = list.map((c, i) => `<li><button type="button" data-go="${i}">${esc(c.name)}</button></li>`).join('');
     $('start').hidden = true;
     $('story').hidden = false;
     show(0);
-    if (a.N) findTwin(a);
+    if (a.N) { findTwin(a); findColours(a); }
+  }
+
+  // ---------- your year in colour ----------
+  // Up to 12 public images a month, each shrunk to 32px; the most common colour that isn't
+  // a white or black background is that image's colour. Images come from Are.na's image server,
+  // which doesn't count toward the API limit.
+  let colourRun = 0;
+  async function dominant(src) {
+    const im = await loadImg(src);
+    if (!im) return null;
+    try {
+      const cv = document.createElement('canvas'); cv.width = 32; cv.height = 32;
+      const cx = cv.getContext('2d', { willReadFrequently: true });
+      cx.drawImage(im, 0, 0, 32, 32);
+      const px = cx.getImageData(0, 0, 32, 32).data;
+      const buckets = new Map();
+      const add = (r, g, b) => { const k = (r >> 4) << 8 | (g >> 4) << 4 | (b >> 4); const e = buckets.get(k) || [0, 0, 0, 0]; e[0] += r; e[1] += g; e[2] += b; e[3]++; buckets.set(k, e); };
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i + 3] < 128) continue;
+        const mx = Math.max(px[i], px[i + 1], px[i + 2]), mn = Math.min(px[i], px[i + 1], px[i + 2]);
+        const l = (mx + mn) / 510;
+        if (l > 0.9 || l < 0.05) continue; // paper and ink backgrounds
+        add(px[i], px[i + 1], px[i + 2]);
+      }
+      if (!buckets.size) return null;
+      const ranked = [...buckets.values()].sort((x, y) => y[3] - x[3]);
+      const avg = (e) => [e[0] / e[3], e[1] / e[3], e[2] / e[3]].map(Math.round);
+      const kept = ranked.reduce((n, e) => n + e[3], 0);
+      // an image's colour is its main real colour, if that covers at least an eighth of it; otherwise its main tone
+      const colourful = ranked.find((e) => hsl(avg(e))[1] >= 0.18 && e[3] >= kept / 8);
+      return avg(colourful || ranked[0]);
+    } catch { return null; }
+  }
+  function hsl([r, g, b]) {
+    r /= 255; g /= 255; b /= 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+    if (!d) return [0, 0, l];
+    const s = d / (1 - Math.abs(2 * l - 1));
+    let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+    return [h, s, l];
+  }
+  function colourName(rgb) {
+    const [h, s, l] = hsl(rgb);
+    if (l > 0.88) return 'off-white';
+    if (l < 0.13) return 'black';
+    if (s < 0.12) return l > 0.65 ? 'pale grey' : l > 0.35 ? 'grey' : 'charcoal';
+    if (s < 0.3) {
+      if (h < 50 || h >= 330) return l > 0.6 ? 'beige' : 'taupe';
+      if (h < 70) return 'khaki';
+      if (h < 170) return 'sage';
+      if (h < 250) return 'slate blue';
+      return 'mauve';
+    }
+    if (h < 15 || h >= 345) return l < 0.35 ? 'oxblood' : l > 0.72 ? 'pink' : 'red';
+    if (h < 40) return l < 0.4 ? 'rust' : l > 0.72 ? 'peach' : 'orange';
+    if (h < 65) return l < 0.45 ? 'ochre' : 'yellow';
+    if (h < 160) return l < 0.35 ? 'forest green' : 'green';
+    if (h < 195) return 'teal';
+    if (h < 250) return l < 0.35 ? 'navy' : l > 0.72 ? 'sky blue' : 'blue';
+    if (h < 290) return 'purple';
+    return l > 0.65 ? 'pink' : 'magenta';
+  }
+  async function findColours(a) {
+    const my = ++colourRun;
+    const key = `arena-wrapped:colour:v2:${a.user.slug}:${YEAR}`;
+    const cached = tryStore(() => JSON.parse(sessionStorage.getItem(key)));
+    if (cached) return renderColours(a, cached);
+    const byMonth = Array.from({ length: 12 }, () => []);
+    a.saves.filter((s) => s.img && !s.priv).forEach((s) => byMonth[s.d.getMonth()].push(s));
+    const picks = byMonth.map((l) => spread(l, 12));
+    const total = picks.reduce((n, l) => n + l.length, 0);
+    let done = 0;
+    const months = [];
+    for (const list of picks) {
+      const row = [];
+      for (let i = 0; i < list.length; i += 6) {
+        if (my !== colourRun) return;
+        const got = await Promise.all(list.slice(i, i + 6).map((s) => dominant(s.img)));
+        got.forEach((c) => { if (c) row.push(c); });
+        done += Math.min(6, list.length - i);
+        const p = document.getElementById('colour-progress');
+        if (p) p.textContent = `${fmt(done)} of ${fmt(total)} images read.`;
+      }
+      months.push(row);
+    }
+    if (my !== colourRun) return;
+    tryStore(() => sessionStorage.setItem(key, JSON.stringify(months)));
+    renderColours(a, months);
+  }
+  function renderColours(a, months) {
+    const el = document.querySelector('[data-colour]');
+    if (!el) return;
+    const count = (list) => { const m = new Map(); list.forEach((c) => { const n = colourName(c); m.set(n, (m.get(n) || 0) + 1); }); return [...m].sort((x, y) => y[1] - x[1]); };
+    const all = months.flat();
+    if (!all.length) {
+      el.querySelector('.side').innerHTML = `${sec('Your year in colour')}<h2 class="head">Mostly words, it turns out.</h2><p class="quip">Not enough images this year to read a colour. Very literary of you.</p>`;
+      el.removeAttribute('data-wait');
+      return;
+    }
+    const NEUTRAL = new Set(['off-white', 'pale grey', 'grey', 'charcoal', 'black']);
+    const ranked = count(all);
+    const yearTop = ranked[0][0];
+    const yearColour = ranked.find(([n]) => !NEUTRAL.has(n))?.[0];
+    const monthTops = months.map((row) => (row.length ? count(row)[0][0] : null));
+    // a month worth pointing out went an actual colour, different from the year's
+    const vivid = monthTops.map((n, m) => ({ n, m })).find((x) => x.n && x.n !== yearTop && x.n !== yearColour && !NEUTRAL.has(x.n));
+    const article = /^[aeiou]/.test(yearTop) ? 'an' : 'a';
+    const quip = vivid ? `${MONTHS[vivid.m]} went ${vivid.n}, though. Something happened in ${MONTHS[vivid.m]}.` : `It barely changed all year. ${article[0].toUpperCase() + article.slice(1)} ${yearTop} kind of person.`;
+    const sorted = months.map((row) => row.slice().sort((x, y) => hsl(x)[0] - hsl(y)[0] || hsl(x)[2] - hsl(y)[2]));
+    const headline = NEUTRAL.has(yearTop)
+      ? (yearColour ? `Your ${YEAR} was mostly ${yearTop}, with a lot of ${yearColour}.` : `Your ${YEAR} was mostly ${yearTop}. A minimalist.`)
+      : `Your ${YEAR} was mostly ${yearTop}.`;
+    el.querySelector('.side').innerHTML = `${sec('Your year in colour')}<h2 class="head xl">${headline}</h2>
+      <p class="quip">${quip}</p>
+      ${info(monthTops.map((n, m) => n && [MONTHS[m], n]).filter(Boolean).slice(0, 12))}`;
+    el.querySelector('.main').innerHTML = `<div class="palette">${sorted.map((row, m) => `<div class="pal-row"><span>${MONTHS[m].slice(0, 3)}</span><div>${row.map((c) => `<i style="background:rgb(${c.join(',')})"></i>`).join('')}</div></div>`).join('')}</div>`;
+    el.removeAttribute('data-wait');
   }
 
   // ---------- your Are.na twin ----------
@@ -641,7 +768,7 @@
   let twinRun = 0;
   async function findTwin(a) {
     const my = ++twinRun;
-    const key = `arena-wrapped:twin:v3:${a.user.slug}:${YEAR}`;
+    const key = `arena-wrapped:twin:v4:${a.user.slug}:${YEAR}`;
     const cached = tryStore(() => JSON.parse(sessionStorage.getItem(key)));
     if (cached) return renderTwin(a, cached);
     const all = [...a.blocks.values()].filter((b) => !b.priv);
@@ -651,21 +778,34 @@
     const ended = () => {
       const el = document.querySelector('[data-twin] .side');
       if (el) el.innerHTML = `${sec('Your Are.na twin')}<h2 class="head">Your sign-in ended.</h2><p class="quip">Sign in again and we'll finish finding your twin.</p>`;
+      const sv = document.querySelector('[data-savedyou] .side');
+      if (sv) sv.innerHTML = `${sec('Who saved you')}<h2 class="head">Your sign-in ended.</h2><p class="quip">Sign in again to see who saved your blocks.</p>`;
     };
     if (authed) { try { await api('/me'); } catch (e) { if (e.status === 401) return ended(); } }
     if (my !== twinRun) return;
     // the same for every account, sized to a free account (120 a minute): 300 blocks, or all of them if fewer
     const want = Math.min(all.length, 300);
-    const nOwn = Math.min(own.length, Math.round(want * 0.15));
+    const nOwn = Math.min(own.length, 70); // your own uploads: for the twin, and for who saved you
     const sample = [...spread(found, want - nOwn), ...spread(own, nOwn)];
-    const tally = new Map();
+    const tally = new Map(), savers = new Map(), savedCount = new Map();
+    let ownChecked = 0;
     let done = 0, next = 0, stop = false;
     const started = Date.now();
     const leaders = () => [...tally.values()].sort((x, y) => y.ids.size - x.ids.size);
     async function lookup(b) {
       const r = await api(`/blocks/${b.id}/connections`, { per: 100 });
+      const mineUpload = b.maker?.slug === a.user.slug;
+      if (mineUpload) ownChecked++;
       for (const c of r.data || []) {
         const o = c.owner;
+        if (mineUpload && o && o.type === 'User' && o.slug !== a.user.slug && c.visibility === 'public') {
+          const s = savers.get(o.slug) || { user: { slug: o.slug, name: o.name || o.slug, avatar: o.avatar, initials: o.initials }, ids: new Set(), chans: {} };
+          s.ids.add(b.id);
+          const t2 = (c.title || c.slug || '').trim();
+          s.chans[t2] = (s.chans[t2] || 0) + 1;
+          savers.set(o.slug, s);
+          savedCount.set(b.id, (savedCount.get(b.id) || 0) + 1);
+        }
         if (!o || o.type !== 'User' || o.slug === a.user.slug || o.slug === b.maker?.slug) continue;
         if (c.visibility !== 'public') continue;
         const t = tally.get(o.slug) || { user: { slug: o.slug, name: o.name || o.slug, avatar: o.avatar, initials: o.initials }, ids: new Set(), chans: {} };
@@ -713,6 +853,12 @@
     if (my !== twinRun) return;
     cands.sort((x, y) => y.score - x.score);
     const result = {
+      ownChecked,
+      savedBy: [...savers.values()].sort((x, y) => y.ids.size - x.ids.size).slice(0, 5).map((s) => ({
+        user: s.user, ids: [...s.ids], topChan: Object.entries(s.chans).sort((x, y) => y[1] - x[1])[0]?.[0] || '',
+      })),
+      saverCount: savers.size,
+      mostSaved: [...savedCount].sort((x, y) => y[1] - x[1]).slice(0, 9),
       checked: done,
       list: cands.slice(0, 3).map((t) => ({
         user: t.user, ids: [...t.ids], channels: t.channels,
@@ -721,6 +867,31 @@
     };
     tryStore(() => sessionStorage.setItem(key, JSON.stringify(result)));
     renderTwin(a, result);
+    renderSavedYou(a, result);
+  }
+  function renderSavedYou(a, res) {
+    const el = document.querySelector('[data-savedyou]');
+    if (!el || !res.savedBy) return;
+    const top = res.savedBy[0];
+    let side, main = '';
+    if (!res.ownChecked) {
+      side = `${sec('Who saved you')}<h2 class="head">You collect, you don't upload.</h2>
+        <p class="quip">Nothing of yours went up publicly this year, so nobody could save it. The mystery continues.</p>`;
+    } else if (!top) {
+      side = `${sec('Who saved you')}<h2 class="head">Nobody saved your blocks. Yet.</h2>
+        <p class="quip">Of the ${plural(res.ownChecked, 'upload')} we checked, none ended up in someone else's channel. Early work is like that.</p>`;
+    } else {
+      const most = res.mostSaved.map(([id, n]) => ({ b: a.blocks.get(id), n })).filter((x) => x.b);
+      side = `${sec('Who saved you')}<h2 class="head xl">${plural(res.saverCount, 'person', 'people')} saved your blocks.</h2>
+        <p class="quip">${esc(top.user.name)} took ${plural(top.ids.length, 'block')} of yours${top.topChan ? `, into ${esc(top.topChan)}` : ''}.</p>
+        ${most[0] && most[0].n > 1 ? `<p class="quip">Your most saved went into ${plural(most[0].n, 'other channel')}.</p>` : ''}
+        <p class="sec" style="margin-top:18px">Saved the most</p><ul class="people">${res.savedBy.map((x) => `<li>${avatar(x.user)}<b>${esc(x.user.name)}</b><span>${fmt(x.ids.length)}</span></li>`).join('')}</ul>
+        ${info([['Your uploads checked', fmt(res.ownChecked)], ['Saved by', plural(res.saverCount, 'person', 'people')]])}`;
+      main = blocks(most.map((x) => x.b));
+    }
+    el.querySelector('.side').innerHTML = side;
+    el.querySelector('.main').innerHTML = main;
+    el.removeAttribute('data-wait');
   }
   function renderTwin(a, res) {
     const el = document.querySelector('[data-twin]');
@@ -754,6 +925,7 @@
     el.querySelector('.side').innerHTML = side;
     el.querySelector('.main').innerHTML = main;
     el.dataset.twinDone = '1';
+    el.removeAttribute('data-wait');
   }
   $('next').onclick = () => show(idx + 1);
   $('prev').onclick = () => show(idx - 1);
@@ -781,7 +953,7 @@
     if (e.target.closest('[data-other]')) { signOut(); reset(); }
   });
   function reset(clear) {
-    twinRun++;
+    twinRun++; colourRun++;
     $('story').hidden = true;
     $('start').hidden = false;
     $('loading').hidden = true;
@@ -875,7 +1047,7 @@
     ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
     const side = card.querySelector('.side'), main = card.querySelector('.main');
     const q = (sel) => shareOf(side.querySelector(sel));
-    const hasPic = main && main.querySelector('.bars, .cal, .chan, .block:not([data-priv]) img, .mosaic > div:not([data-priv]) img');
+    const hasPic = main && main.querySelector('.palette, .bars, .cal, .chan, .block:not([data-priv]) img, .mosaic > div:not([data-priv]) img');
 
     // top: Are.na / Name / Year, like the page
     ctx.font = font(32, true);
@@ -965,6 +1137,19 @@
       if (axis.length === vals.length) axis.forEach((t, i) => ctx.fillText(ctx.measureText(t).width > bw + gap - 4 ? t[0] : t, x + i * (bw + gap) + bw / 2, y + bh + 40));
       else axis.forEach((t, i) => ctx.fillText(t, x + (w * i) / (axis.length - 1) + (i === 0 ? 30 : i === axis.length - 1 ? -30 : 0), y + bh + 40));
       ctx.textAlign = 'left';
+      return;
+    }
+    const pal = main.querySelector('.palette');
+    if (pal) {
+      const rows = [...pal.querySelectorAll('.pal-row')];
+      const most = Math.max(1, ...rows.map((r) => r.querySelectorAll('i').length));
+      const lab = 64, g = 6, cell = Math.min((w - lab - g * (most - 1)) / most, (h - g * 11) / 12);
+      const oy = y + (h - (cell * 12 + g * 11)) / 2;
+      rows.forEach((r, ri) => {
+        const ry = oy + ri * (cell + g);
+        ctx.fillStyle = C.muted; ctx.font = font(22); ctx.fillText(r.querySelector('span').textContent, x, ry + cell * 0.78);
+        [...r.querySelectorAll('i')].forEach((sw, si) => { ctx.fillStyle = sw.style.background; ctx.fillRect(x + lab + si * (cell + g), ry, cell, cell); });
+      });
       return;
     }
     const cal = main.querySelector('.cal');
@@ -1113,7 +1298,7 @@
       for (const i of firstOnes) { drawIdx = i; await drawCard(cards[i]); }
       for (let i = 0; i < cards.length; i++) {
         const c = cards[i];
-        if (c.hasAttribute('data-twin') && !c.dataset.twinDone) continue; // twin not found (yet)
+        if (c.hasAttribute('data-wait')) continue; // still being worked out (twin, colours, who saved you)
         $('share-status').textContent = `Making ${i + 1} of ${cards.length}…`;
         drawIdx = i;
         const cv = await drawShare(c);
@@ -1125,9 +1310,9 @@
       a.href = URL.createObjectURL(zip);
       a.download = `are-na-wrapped-${YEAR}-${who.slug}-${FORMATS[shareFormat].name}.zip`;
       document.body.append(a); a.click(); a.remove();
-      const twinLeft = cards.some((c) => c.hasAttribute('data-twin') && c.querySelector('#twin-progress'));
+      const twinLeft = cards.some((c) => c.hasAttribute('data-wait') && (c.querySelector('#twin-progress') || c.querySelector('#colour-progress')));
       // (an ended sign-in leaves the twin out without that note)
-      $('share-status').textContent = `Saved ${files.length} images.${twinLeft ? ' Your twin is still being found, so it isn\'t in there yet.' : ''}`;
+      $('share-status').textContent = `Saved ${files.length} images.${twinLeft ? ' A few chapters are still being worked out, so they aren\'t in there yet.' : ''}`;
     } catch (e) {
       $('share-status').textContent = `Couldn't save them all: ${e.message}`;
     } finally {
@@ -1191,7 +1376,7 @@
   let runId = 0;
   async function run(slug) {
     const myRun = ++runId;
-    twinRun++;
+    twinRun++; colourRun++;
     $('story').hidden = true;
     $('start').hidden = false;
     authed = !!(token && me && me.slug === slug);
@@ -1248,4 +1433,6 @@
       .then(() => { showSignIn(); run(me.slug); })
       .catch((e) => { $('error').hidden = false; $('error').textContent = e.message; showSignIn(); });
   } else if (me && token) run(me.slug); // still signed in from earlier in this tab
+  // for testing on this computer only: ?guest=username reads someone's public year without signing in
+  else if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && params.get('guest')) run(params.get('guest').toLowerCase());
 })();
