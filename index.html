@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Are.na Wrapped</title>
 <meta name="description" content="Every block, every channel, every 3am rabbit hole. Your year on Are.na.">
-<link rel="stylesheet" href="wrapped.css?v=12">
+<link rel="stylesheet" href="wrapped.css?v=20">
 </head>
 <body>
   <div id="start">
@@ -61,6 +61,11 @@
   <div id="share" class="sheet" hidden role="dialog" aria-modal="true" aria-label="Share this chapter">
     <div class="sheet-box">
       <div class="sheet-head"><span class="mark">Share</span><button class="btn" id="share-close" type="button">Done</button></div>
+      <div class="sizes" id="share-sizes" role="group" aria-label="Size">
+        <button class="btn" type="button" data-fmt="x" aria-pressed="true">Square for X</button>
+        <button class="btn" type="button" data-fmt="post" aria-pressed="false">Instagram post</button>
+        <button class="btn" type="button" data-fmt="story" aria-pressed="false">Story</button>
+      </div>
       <img id="share-preview" alt="The image you'll share">
       <p class="lede" id="share-status"></p>
       <div class="links">
@@ -69,10 +74,11 @@
         <button class="btn" id="share-copy" type="button">Copy image</button>
         <a class="btn" id="share-x" target="_blank" rel="noopener">Post on X</a>
         <button class="btn" id="share-link" type="button">Copy link</button>
+        <button class="btn" id="share-all" type="button">Save all chapters</button>
       </div>
     </div>
   </div>
 
-  <script src="wrapped.js?v=19"></script>
+  <script src="wrapped.js?v=20"></script>
 </body>
 </html>

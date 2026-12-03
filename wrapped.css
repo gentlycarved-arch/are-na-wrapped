@@ -226,3 +226,8 @@ a.btn { text-decoration: none; display: inline-block; }
 /* roomier text: no lonely last words, a little more air between lines */
 .head, .quip, .lede, .note { text-wrap: pretty; }
 .head { line-height: 1.18; }
+
+/* share sizes */
+.sizes { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+.sizes .btn[aria-pressed="true"] { background: var(--btn); color: var(--btn-text); }
+#share-preview { max-height: 62vh; width: auto; max-width: 100%; margin: 0 auto; }

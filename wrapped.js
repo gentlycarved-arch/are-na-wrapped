@@ -834,16 +834,24 @@
   // Square and crop-safe: X shows a single square whole, and crops several images to roughly 7:8 to 8:7,
   // so everything sits inside a wide margin and stacks top to bottom.
   // The card is drawn, then set smaller in the middle of a white square so there's room all around.
-  const ZOOM = 0.74;
-  async function drawShare(card) {
+  // sizes: square for X; 4:5 is Instagram's tallest feed post (shown uncropped, and every slide
+  // in a carousel must match); 9:16 for stories. The card sits in the middle with white around it.
+  const FORMATS = {
+    x: { W: 1200, H: 1200, zoom: 0.74, name: 'square' },
+    post: { W: 1080, H: 1350, zoom: 0.86, name: 'instagram-post' },
+    story: { W: 1080, H: 1920, zoom: 0.9, name: 'instagram-story' },
+  };
+  let shareFormat = 'x', drawIdx = 0;
+  async function drawShare(card, fmt = shareFormat) {
+    const f = FORMATS[fmt];
     const inner = await drawCard(card);
-    const S = 1200, w = Math.round(S * ZOOM);
+    const w = Math.round(f.W * f.zoom);
     const cv = document.createElement('canvas');
-    cv.width = S; cv.height = S;
+    cv.width = f.W; cv.height = f.H;
     const ctx = cv.getContext('2d');
-    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, f.W, f.H);
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(inner, (S - w) / 2, (S - w) / 2, w, w);
+    ctx.drawImage(inner, (f.W - w) / 2, (f.H - w) / 2, w, w);
     return cv;
   }
   async function drawCard(card) {
@@ -986,7 +994,7 @@
       return;
     }
     const imgs = [...main.querySelectorAll('.block:not([data-priv]), .mosaic > div:not([data-priv])')].filter((el) => el.querySelector('img'));
-    const pick = imgs.length ? [imgs[(idx * 7) % imgs.length]] : [];
+    const pick = imgs.length ? [imgs[(drawIdx * 7) % imgs.length]] : [];
     if (pick.length) {
       const n = pick.length, cols = n === 1 ? 1 : n <= 2 ? 2 : 3, rows = Math.ceil(n / cols), g = 28, capH = n === 1 ? 0 : 40;
       const s = Math.min((w - g * (cols - 1)) / cols, (h - (g + capH) * (rows - 1) - capH) / rows);
@@ -1041,6 +1049,8 @@
     $('share-status').textContent = 'Making the image';
     $('share-preview').removeAttribute('src');
     try {
+      drawIdx = idx;
+      $('share-preview').style.aspectRatio = `${FORMATS[shareFormat].W} / ${FORMATS[shareFormat].H}`;
       const cv = await drawShare($('cards').children[idx]);
       const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
       if (gen !== shareGen) return; // a newer share was asked for meanwhile
@@ -1059,7 +1069,71 @@
     $('share-copy').hidden = !(shareBlob && window.ClipboardItem && navigator.clipboard?.write);
     $('share-x').href = `https://x.com/intent/post?text=${encodeURIComponent(shareText())}&url=${encodeURIComponent(shareLink())}`;
   }
-  const fileName = () => `are-na-wrapped-${YEAR}-${who.slug}-${list[idx].name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+  const slugify = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const fileName = () => `are-na-wrapped-${YEAR}-${who.slug}-${slugify(list[idx].name)}-${FORMATS[shareFormat].name}.png`;
+  // pick a size
+  $('share-sizes').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-fmt]');
+    if (!b || b.dataset.fmt === shareFormat) return;
+    shareFormat = b.dataset.fmt;
+    [...$('share-sizes').children].forEach((x) => x.setAttribute('aria-pressed', x === b));
+    openShare();
+  });
+  // every chapter at the chosen size, numbered in order, in one zip
+  $('share-all').onclick = async () => {
+    const btn = $('share-all');
+    btn.disabled = true;
+    const files = [];
+    const cards = [...$('cards').children];
+    try {
+      for (let i = 0; i < cards.length; i++) {
+        const c = cards[i];
+        if (c.hasAttribute('data-twin') && c.querySelector('#twin-progress')) continue; // twin not found yet
+        $('share-status').textContent = `Making ${i + 1} of ${cards.length}…`;
+        drawIdx = i;
+        const cv = await drawShare(c);
+        const blob = await new Promise((res) => cv.toBlob(res, 'image/png'));
+        files.push({ name: `${String(files.length + 1).padStart(2, '0')}-${slugify(list[i].name)}.png`, data: new Uint8Array(await blob.arrayBuffer()) });
+      }
+      const zip = makeZip(files);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(zip);
+      a.download = `are-na-wrapped-${YEAR}-${who.slug}-${FORMATS[shareFormat].name}.zip`;
+      document.body.append(a); a.click(); a.remove();
+      const twinLeft = cards.some((c) => c.hasAttribute('data-twin') && c.querySelector('#twin-progress'));
+      $('share-status').textContent = `Saved ${files.length} images.${twinLeft ? ' Your twin is still being found, so it isn\'t in there yet.' : ''}`;
+    } catch (e) {
+      $('share-status').textContent = `Couldn't save them all: ${e.message}`;
+    } finally {
+      btn.disabled = false;
+      drawIdx = idx;
+    }
+  };
+  // a plain (stored) zip: the PNGs are already compressed
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (d) => { let c = 0xffffffff; for (let i = 0; i < d.length; i++) c = CRC[(c ^ d[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  function makeZip(files) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    let offset = 0;
+    for (const f of files) {
+      const name = enc.encode(f.name), crc = crc32(f.data), size = f.data.length;
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(8, 0, true);
+      h.setUint32(14, crc, true); h.setUint32(18, size, true); h.setUint32(22, size, true); h.setUint16(26, name.length, true);
+      parts.push(new Uint8Array(h.buffer), name, f.data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true);
+      c.setUint32(16, crc, true); c.setUint32(20, size, true); c.setUint32(24, size, true); c.setUint16(28, name.length, true);
+      c.setUint32(42, offset, true);
+      central.push(new Uint8Array(c.buffer), name);
+      offset += 30 + name.length + size;
+    }
+    const cdSize = central.reduce((s, p) => s + p.length, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true);
+    e.setUint32(12, cdSize, true); e.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
+  }
   $('share-open').onclick = openShare;
   $('share-close').onclick = () => { $('share').hidden = true; };
   $('share').addEventListener('click', (e) => { if (e.target === $('share')) $('share').hidden = true; });
