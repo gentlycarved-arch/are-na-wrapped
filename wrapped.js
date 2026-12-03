@@ -183,6 +183,18 @@
     const yearStart = new Date(YEAR, 0, 1).toISOString();
     const channels = [];
     await allPages(`/users/${encodeURIComponent(slug)}/contents`, { type: 'Channel' }, (list) => channels.push(...list));
+    // channels owned by your groups too: your profile list can miss ones another member started
+    const groups = [];
+    try { await allPages(`/users/${encodeURIComponent(slug)}/groups`, {}, (list) => groups.push(...list)); } catch {}
+    const seen = new Set(channels.map((c) => c.slug));
+    for (const g of groups) {
+      $('load-title').textContent = g.name || g.slug;
+      try {
+        await allPages(`/groups/${encodeURIComponent(g.slug)}/contents`, { type: 'Channel' }, (list) => {
+          for (const c of list) if (c.base_type === 'Channel' || c.type === 'Channel') if (!seen.has(c.slug)) { seen.add(c.slug); channels.push(c); }
+        });
+      } catch {}
+    }
     // a channel untouched since before this year can't hold a block connected this year
     const live = channels.filter((c) => (c.updated_at || '') >= yearStart);
     const saves = [];
@@ -1170,7 +1182,7 @@
   };
 
   // ---------- start ----------
-  const cacheKey = (slug) => `arena-wrapped:v2${authed ? 'p' : ''}:${slug}:${YEAR}`;
+  const cacheKey = (slug) => `arena-wrapped:v3${authed ? 'p' : ''}:${slug}:${YEAR}`;
   function cleanSlug(v) {
     v = v.trim().replace(/^@/, '');
     const m = v.match(/are\.na\/([^/?#\s]+)/i);
