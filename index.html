@@ -18,13 +18,19 @@
           <label class="field"><span>are.na/</span><input id="slug" name="slug" placeholder="username" spellcheck="false" autocapitalize="off" required aria-label="Are.na username"></label>
           <button class="btn go" type="submit">Wrap my year</button>
           <p id="error" class="error" hidden></p>
+          <div id="signin-box" hidden>
+            <p class="sec" style="margin-top:28px">Private channels</p>
+            <p class="lede">Sign in to count your private channels too. It's read only, the sign-in stays in this tab, and private channels are blanked out of anything you share.</p>
+            <button class="btn" id="signin" type="button">Sign in with Are.na</button>
+            <p class="lede" id="signed-in" hidden>Signed in as <b id="me-name"></b>. Your private channels are included. <button class="btn" id="signout" type="button">Sign out</button></p>
+          </div>
         </form>
         <div>
           <p class="sec">Info</p>
           <p class="lede">Your year on Are.na, from the blocks you actually connected: what you saved, when, where it went and whose eye you kept borrowing.</p>
           <dl class="info">
             <div><dt>Reads</dt><dd>Public and closed channels</dd></div>
-            <div><dt>Private channels</dt><dd>Stay private</dd></div>
+            <div><dt>Private channels</dt><dd>Only if you sign in</dd></div>
             <div><dt>Takes</dt><dd>About a minute, more for big accounts</dd></div>
             <div><dt>Made by</dt><dd>Not Are.na. Unofficial</dd></div>
           </dl>
@@ -51,6 +57,7 @@
         <span class="btns">
           <button class="btn" id="prev" type="button">Back</button>
           <button class="btn go" id="next" type="button">Next</button>
+          <button class="btn" id="share-open" type="button">Share</button>
           <button class="btn" id="close" type="button">Close</button>
         </span>
       </header>
@@ -63,6 +70,21 @@
         <div id="cards"></div>
       </div>
     </main>
+  </div>
+
+  <div id="share" class="sheet" hidden role="dialog" aria-modal="true" aria-label="Share this chapter">
+    <div class="sheet-box">
+      <div class="sheet-head"><span class="mark">Share</span><button class="btn" id="share-close" type="button">Done</button></div>
+      <img id="share-preview" alt="The image you'll share">
+      <p class="lede" id="share-status"></p>
+      <div class="links">
+        <button class="btn go" id="share-native" type="button">Share</button>
+        <button class="btn go" id="share-save" type="button">Save image</button>
+        <button class="btn" id="share-copy" type="button">Copy image</button>
+        <a class="btn" id="share-x" target="_blank" rel="noopener">Post on X</a>
+        <button class="btn" id="share-link" type="button">Copy link</button>
+      </div>
+    </div>
   </div>
 
   <script src="wrapped.js"></script>

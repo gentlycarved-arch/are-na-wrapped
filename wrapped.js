@@ -22,6 +22,52 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const tryStore = (fn) => { try { return fn(); } catch { return null; } };
 
+  // ---------- signing in with Are.na, for private channels ----------
+  // OAuth with PKCE, read-only, no server: the token lives in this tab's sessionStorage and only ever goes to api.are.na.
+  // Registered at are.na/oauth/applications with the redirect URI https://are-na-wrapped.com/ (so it only works on the live site).
+  // A client id isn't secret; there is no client secret in here and none is needed.
+  const CLIENT_ID = 'TXO-Xz3D-ECJCUcE4nRiT_dHAx9lACEp2wiVu1oTPGU';
+  const REDIRECT = location.origin + location.pathname;
+  let token = tryStore(() => sessionStorage.getItem('aw:token'));
+  let me = tryStore(() => JSON.parse(sessionStorage.getItem('aw:me')));
+  let authed = false; // true only while reading the signed-in person's own year
+  const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  async function signIn() {
+    const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
+    const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+    const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+    sessionStorage.setItem('aw:pkce', JSON.stringify({ verifier, state }));
+    location.href = `https://www.are.na/oauth/authorize?${new URLSearchParams({ client_id: CLIENT_ID, redirect_uri: REDIRECT, response_type: 'code', scope: 'read', state, code_challenge: challenge, code_challenge_method: 'S256' })}`;
+  }
+  async function finishSignIn(code, state) {
+    const saved = tryStore(() => JSON.parse(sessionStorage.getItem('aw:pkce')));
+    tryStore(() => sessionStorage.removeItem('aw:pkce'));
+    history.replaceState(null, '', location.pathname);
+    if (!saved || saved.state !== state) throw new Error('The sign-in didn\'t match up. Try again.');
+    const r = await fetch(`${API}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'authorization_code', client_id: CLIENT_ID, code, redirect_uri: REDIRECT, code_verifier: saved.verifier }),
+    });
+    if (!r.ok) throw new Error(`Are.na didn't accept the sign-in (${r.status}).`);
+    token = (await r.json()).access_token;
+    authed = true;
+    const u = await api('/me');
+    me = { slug: u.slug, name: u.name };
+    tryStore(() => { sessionStorage.setItem('aw:token', token); sessionStorage.setItem('aw:me', JSON.stringify(me)); });
+  }
+  function signOut() {
+    tryStore(() => { Object.keys(sessionStorage).filter((k) => k.startsWith('aw:') || k.startsWith('arena-wrapped:')).forEach((k) => sessionStorage.removeItem(k)); });
+    token = null; me = null; authed = false;
+    showSignIn();
+  }
+  function showSignIn() {
+    $('signin-box').hidden = !CLIENT_ID;
+    $('signin').hidden = !!me;
+    $('signed-in').hidden = !me;
+    if (me) { $('me-name').textContent = me.name || me.slug; $('slug').value = me.slug; }
+  }
+
   // ---------- the API, paced to Are.na's guest limit (30 a minute) ----------
   let waitUntil = 0;
   async function api(path, query = {}) {
@@ -30,7 +76,7 @@
     for (let attempt = 0; attempt < 6; attempt++) {
       const now = Date.now();
       if (waitUntil > now) await countdown(waitUntil - now);
-      const r = await fetch(url);
+      const r = await fetch(url, authed && token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
       const left = Number(r.headers.get('X-RateLimit-Remaining'));
       const reset = Number(r.headers.get('X-RateLimit-Reset'));
       if (r.status === 429) {
@@ -229,17 +275,17 @@
   // ---------- markup bits ----------
   function block(s, cap = true) {
     let inner;
-    if (s.img) inner = `<img src="${esc(s.img)}" alt="${esc(shown(s.title))}" loading="lazy">`;
+    if (s.img) inner = `<img crossorigin="anonymous" src="${esc(s.img)}" alt="${esc(shown(s.title))}" loading="lazy">`;
     else inner = `<span class="text">${esc(s.text || shown(s.title, 200) || s.host || s.type)}</span>`;
     const caption = cap ? `<div class="cap">${esc(shown(s.title, 60) || sourceName(s.host) || '')}&nbsp;</div>` : '';
-    return `<div class="block"><div class="box">${inner}</div>${caption}</div>`;
+    return `<div class="block"${privSlugs.has(s.ch) ? ' data-priv' : ''}><div class="box">${inner}</div>${caption}</div>`;
   }
   const blocks = (list, cls = '', cap = true) => `<div class="blocks ${cls}">${list.map((s) => block(s, cap)).join('')}</div>`;
   const info = (rows, title) => `${title ? `<p class="sec">${title}</p>` : ''}<dl class="info">${rows.filter(Boolean).map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
   const sec = (t) => `<p class="sec">${t}</p>`;
   function chanCard(c, n, note) {
     const pub = c.visibility === 'public';
-    return `<a class="chan${pub ? ' pub' : ''}" href="https://www.are.na/${esc(c.owner || '')}/${esc(c.slug)}" target="_blank" rel="noopener">
+    return `<a class="chan${pub ? ' pub' : ''}${c.visibility === 'private' ? ' priv' : ''}" href="https://www.are.na/${esc(c.owner || '')}/${esc(c.slug)}" target="_blank" rel="noopener">
       <span class="t">${esc(c.title)}</span>
       <span class="m"><b>by ${esc(c.ownerName || c.owner || '')}</b>${fmt(n)} ${n === 1 ? 'block' : 'blocks'} ${note}</span></a>`;
   }
@@ -294,7 +340,7 @@
       : `One every ${everyTxt}. Are.na should be paying you rent.`;
     add('Blocks', `${sec('Blocks connected')}<p class="huge">${fmt(N)}</p><p class="quip">${totalQuip}</p>
       ${info([['Different blocks', fmt(a.blocks.size)], ['Channels', fmt(a.channelsRank.length)], ['Days you showed up', `${a.byDay.size} of ${a.daysSoFar}`], ['One every', everyTxt]])}`,
-      `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 24).map((s) => `<div><img src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
+      `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 24).map((s) => `<div${privSlugs.has(s.ch) ? ' data-priv' : ''}><img crossorigin="anonymous" src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
 
     // first
     const first = a.saves[0];
@@ -462,8 +508,8 @@
     const mTop = a.makers[0] && a.makers[0][1] >= 3 ? a.makerInfo[a.makers[0][0]] : null;
     add('Your year', `${sec(`${esc(user.name || user.slug)} · ${YEAR}`)}<p class="huge">${fmt(N)}</p><p class="quip">blocks connected on Are.na in ${YEAR}.</p>
       ${info([['Top channel', esc(ch(topSlug).title)], ['Busiest month', MONTHS[top]], ['Biggest day', `${longDate(bigD)}, ${fmt(n)}`], ['Your hour', hourName(peak)], ['Longest streak', `${a.best.len} days`], srcTop && ['Top source', esc(srcTop)], mTop && ['Most connected from', esc(mTop.name || mTop.slug)]])}
-      <div class="links"><a class="btn go" href="https://www.are.na/${esc(user.slug)}" target="_blank" rel="noopener" style="text-decoration:none">Open your Are.na</a><button class="btn" type="button" data-restart>See it again</button><button class="btn" type="button" data-other>Try another name</button></div>`,
-      `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 16).map((s) => `<div><img src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
+      <div class="links"><a class="btn go" href="https://www.are.na/${esc(user.slug)}" target="_blank" rel="noopener" style="text-decoration:none">Open your Are.na</a><button class="btn" type="button" data-share>Share this</button><button class="btn" type="button" data-restart>See it again</button><button class="btn" type="button" data-other>Try another name</button></div>`,
+      `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 16).map((s) => `<div${privSlugs.has(s.ch) ? ' data-priv' : ''}><img crossorigin="anonymous" src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
     return out;
   }
 
@@ -479,8 +525,12 @@
     $('next').disabled = idx === list.length - 1;
     window.scrollTo(0, 0);
   }
+  let privSlugs = new Set(), privTitles = [];
   function play(a) {
     who = a.user;
+    const priv = Object.values(a.chans).filter((c) => c.visibility === 'private');
+    privSlugs = new Set(priv.map((c) => c.slug));
+    privTitles = priv.map((c) => c.title).filter(Boolean).sort((x, y) => y.length - x.length);
     list = cards(a);
     $('cards').innerHTML = list.map((c) => `<section class="card"><div class="side">${c.side}</div><div class="main">${c.main}</div></section>`).join('');
     $('progress').innerHTML = list.map(() => '<span></span>').join('');
@@ -495,9 +545,10 @@
   $('view').addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) show(Number(b.dataset.go)); });
   document.addEventListener('keydown', (e) => {
     if ($('story').hidden) return;
+    if (!$('share').hidden && e.key !== 'Escape') return;
     if (e.key === 'ArrowRight') show(idx + 1);
     if (e.key === 'ArrowLeft') show(idx - 1);
-    if (e.key === 'Escape') reset();
+    if (e.key === 'Escape') { if (!$('share').hidden) $('share').hidden = true; else reset(); }
   });
   // swipe on phones
   let touch = null;
@@ -510,6 +561,7 @@
   });
   $('cards').addEventListener('click', (e) => {
     if (e.target.closest('[data-restart]')) show(0);
+    if (e.target.closest('[data-share]')) openShare();
     if (e.target.closest('[data-other]')) reset(true);
   });
   function reset(clear) {
@@ -521,14 +573,253 @@
     if (clear) { $('slug').value = ''; history.replaceState(null, '', location.pathname); $('slug').focus(); }
   }
 
+  // ---------- share: draw the chapter on screen as a 1080×1350 image ----------
+  const SITE = 'https://are-na-wrapped.com';
+  const C = { bg: '#fff', text: '#333', muted: '#696969', rule: '#ededed', border: '#dedede', green: '#238020', greenBorder: '#b4d6b3', bar: '#dedede', hi: '#333', tile: '#f4f4f4' };
+  const loadImg = (src) => new Promise((res) => {
+    if (!src) return res(null);
+    const im = new Image();
+    im.crossOrigin = 'anonymous';
+    im.onload = () => res(im);
+    im.onerror = () => res(null);
+    im.src = src;
+  });
+  function wrapLines(ctx, text, maxW, maxLines) {
+    const words = String(text).split(/\s+/).filter(Boolean);
+    const lines = [];
+    let line = '';
+    for (const w of words) {
+      const t = line ? `${line} ${w}` : w;
+      if (ctx.measureText(t).width <= maxW || !line) line = t;
+      else { lines.push(line); line = w; }
+    }
+    if (line) lines.push(line);
+    if (lines.length > maxLines) {
+      lines.length = maxLines;
+      let last = lines[maxLines - 1];
+      while (last && ctx.measureText(last + '…').width > maxW) last = last.slice(0, -1);
+      lines[maxLines - 1] = last.trimEnd() + '…';
+    }
+    return lines;
+  }
+  function fitText(ctx, text, maxW) {
+    if (ctx.measureText(text).width <= maxW) return text;
+    while (text && ctx.measureText(text + '…').width > maxW) text = text.slice(0, -1);
+    return text + '…';
+  }
+  // anything named after a private channel says "a private channel" instead
+  function redact(t) {
+    let out = String(t || '');
+    for (const title of privTitles) out = out.split(title).join('a private channel');
+    return out.replace(/^a private channel/, 'A private channel');
+  }
+  const font = (px, bold) => `${bold ? 'bold ' : ''}${px}px Arial, Helvetica, sans-serif`;
+
+  // Simple, landscape (X shows 16:9 uncropped): label, one big line, one short line, one picture.
+  async function drawShare(card) {
+    const W = 1600, H = 900, P = 88;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);
+    const side = card.querySelector('.side'), main = card.querySelector('.main');
+    const q = (sel) => redact(side.querySelector(sel)?.textContent.trim() || '');
+    const hasPic = main && main.querySelector('.bars, .cal, .chan, .block:not([data-priv]) img, .mosaic > div:not([data-priv]) img');
+    const isCal = !!main?.querySelector('.cal');
+    const S = 560, SW = isCal ? 780 : S, TW = hasPic ? W - P * 2 - SW - 80 : W - P * 2;
+
+    // top: Are.na / Name / Year, like the page
+    ctx.font = font(34, true);
+    let x = P;
+    ['Are.na', who.name || who.slug, `${YEAR}`].forEach((t, i, arr) => {
+      const last = i === arr.length - 1;
+      ctx.fillStyle = last ? C.text : C.muted;
+      ctx.fillText(t, x, P + 24); x += ctx.measureText(t).width;
+      if (!last) { ctx.fillStyle = C.muted; ctx.fillText(' / ', x, P + 24); x += ctx.measureText(' / ').width; }
+    });
+
+    // label with its rule
+    let y = P + 140;
+    ctx.fillStyle = C.muted; ctx.font = font(28); ctx.fillText(fitText(ctx, q('.sec'), TW), P, y);
+    ctx.fillStyle = C.rule; ctx.fillRect(P, y + 18, TW, 2);
+    y += 18;
+
+    const huge = q('.huge'), head = q('.head');
+    if (huge) {
+      ctx.fillStyle = C.text; ctx.font = font(200, true);
+      y += 190; ctx.fillText(huge, P - 6, y);
+    } else if (head) {
+      ctx.fillStyle = C.text; ctx.font = font(72, true);
+      y += 16;
+      wrapLines(ctx, head, TW, 3).forEach((l) => { y += 84; ctx.fillText(l, P, y); });
+    }
+    const quip = redact(side.querySelector('.quip')?.textContent.trim() || '');
+    ctx.fillStyle = C.text; ctx.font = font(38);
+    y += 22;
+    wrapLines(ctx, quip, TW, huge ? 3 : 2).forEach((l) => { y += 52; ctx.fillText(l, P, y); });
+
+    if (hasPic) await drawVisual(ctx, main, side, W - P - SW, (H - S) / 2 + 10, SW, S);
+
+    // bottom
+    ctx.font = font(26); ctx.fillStyle = C.muted;
+    ctx.fillText(`are.na/${who.slug}`, P, H - P + 20);
+    ctx.textAlign = 'right'; ctx.fillStyle = C.text; ctx.font = font(26, true);
+    ctx.fillText('are-na-wrapped.com', W - P, H - P + 20); ctx.textAlign = 'left';
+    return cv;
+  }
+
+  async function drawVisual(ctx, main, side, x, y, w, h) {
+    const bars = main.querySelector('.bars');
+    if (bars) {
+      const vals = [...bars.children].map((d) => ({ v: parseFloat(d.style.height) || 0, hi: d.classList.contains('hi') }));
+      const axis = [...main.querySelectorAll('.axis span')].map((s) => s.textContent);
+      const gap = vals.length > 12 ? 6 : 10, bw = (w - gap * (vals.length - 1)) / vals.length, bh = h - 50;
+      vals.forEach((b, i) => {
+        const hh = Math.max(2, (bh * b.v) / 100);
+        ctx.fillStyle = b.hi ? C.hi : C.bar;
+        ctx.fillRect(x + i * (bw + gap), y + bh - hh, bw, hh);
+      });
+      ctx.fillStyle = C.muted; ctx.font = font(24); ctx.textAlign = 'center';
+      if (axis.length === vals.length) axis.forEach((t, i) => ctx.fillText(ctx.measureText(t).width > bw + gap - 4 ? t[0] : t, x + i * (bw + gap) + bw / 2, y + bh + 40));
+      else axis.forEach((t, i) => ctx.fillText(t, x + (w * i) / (axis.length - 1) + (i === 0 ? 30 : i === axis.length - 1 ? -30 : 0), y + bh + 40));
+      ctx.textAlign = 'left';
+      return;
+    }
+    const cal = main.querySelector('.cal');
+    if (cal) {
+      const rows = [...cal.querySelectorAll('.cal-row')];
+      const lab = 60, g = 4, cell = Math.min((w - lab - g * 30) / 31, (h - g * 11) / 12);
+      const oy = y + (h - (cell * 12 + g * 11)) / 2;
+      rows.forEach((r, ri) => {
+        const ry = oy + ri * (cell + g);
+        ctx.fillStyle = C.muted; ctx.font = font(22); ctx.fillText(r.querySelector('span').textContent, x, ry + cell * 0.8);
+        [...r.querySelectorAll('i')].forEach((c, ci) => {
+          ctx.fillStyle = c.classList.contains('l3') ? C.hi : c.classList.contains('l2') ? C.muted : c.classList.contains('l1') ? C.bar : C.rule;
+          ctx.fillRect(x + lab + ci * (cell + g), ry, cell, cell);
+        });
+      });
+      return;
+    }
+    const chans = [...main.querySelectorAll('.chan')].slice(0, 1);
+    if (chans.length) {
+      const cols = chans.length === 1 ? 1 : 2, rows = Math.ceil(chans.length / cols), g = 24;
+      const s = Math.min((w - g * (cols - 1)) / cols, (h - g * (rows - 1)) / rows);
+      const ox = x + (w - (s * cols + g * (cols - 1))) / 2;
+      chans.forEach((c, i) => {
+        const cx = ox + (i % cols) * (s + g), cy = y + Math.floor(i / cols) * (s + g);
+        const pub = c.classList.contains('pub');
+        ctx.strokeStyle = pub ? C.greenBorder : C.border; ctx.lineWidth = 3;
+        ctx.strokeRect(cx + 1.5, cy + 1.5, s - 3, s - 3);
+        ctx.fillStyle = pub ? C.green : C.text; ctx.textAlign = 'center';
+        ctx.font = font(44);
+        const tl = wrapLines(ctx, c.classList.contains('priv') ? 'A private channel' : c.querySelector('.t').textContent, s - 60, 2);
+        const meta = c.querySelector('.m');
+        const by = meta.querySelector('b')?.textContent || '';
+        const rest = meta.textContent.replace(by, '').trim();
+        let ty = cy + s / 2 - (tl.length * 52) / 2 - 20;
+        tl.forEach((l) => { ty += 52; ctx.fillText(l, cx + s / 2, ty); });
+        ctx.font = font(26, true); ctx.fillText(fitText(ctx, by, s - 40), cx + s / 2, ty + 46);
+        ctx.font = font(26); ctx.fillText(fitText(ctx, rest, s - 40), cx + s / 2, ty + 80);
+        ctx.textAlign = 'left';
+      });
+      return;
+    }
+    const imgs = [...main.querySelectorAll('.block:not([data-priv]), .mosaic > div:not([data-priv])')].filter((el) => el.querySelector('img')).slice(0, 1);
+    if (imgs.length) {
+      const n = imgs.length, cols = n === 1 ? 1 : n <= 2 ? 2 : 3, rows = Math.ceil(n / cols), g = 28, capH = n === 1 ? 0 : 40;
+      const s = Math.min((w - g * (cols - 1)) / cols, (h - (g + capH) * (rows - 1) - capH) / rows);
+      const ox = x + (w - (s * cols + g * (cols - 1))) / 2;
+      const loaded = await Promise.all(imgs.map((el) => loadImg(el.querySelector('img')?.src)));
+      imgs.forEach((el, i) => {
+        const cx = ox + (i % cols) * (s + g), cy = y + Math.floor(i / cols) * (s + g + capH);
+        const im = loaded[i];
+        if (im) {
+          const r = Math.min(s / im.naturalWidth, s / im.naturalHeight);
+          const dw = im.naturalWidth * r, dh = im.naturalHeight * r;
+          ctx.drawImage(im, cx + (s - dw) / 2, cy + (s - dh) / 2, dw, dh);
+        } else {
+          ctx.strokeStyle = C.border; ctx.lineWidth = 2; ctx.strokeRect(cx + 1, cy + 1, s - 2, s - 2);
+          ctx.fillStyle = C.text; ctx.font = font(26);
+          wrapLines(ctx, el.textContent.trim(), s - 36, Math.floor((s - 36) / 34)).forEach((l, k) => ctx.fillText(l, cx + 18, cy + 46 + k * 34));
+        }
+        const cap = el.querySelector('.cap')?.textContent.replace(/ /g, '').trim();
+        if (cap && capH) {
+          ctx.fillStyle = C.muted; ctx.font = font(22); ctx.textAlign = 'center';
+          ctx.fillText(fitText(ctx, cap, s), cx + s / 2, cy + s + 30); ctx.textAlign = 'left';
+        }
+      });
+      return;
+    }
+    const rows = [...side.querySelectorAll('.info div')].slice(0, Math.floor(h / 64));
+    ctx.font = font(30);
+    rows.forEach((r, i) => {
+      const ry = y + i * 64;
+      ctx.fillStyle = C.muted; ctx.textAlign = 'left'; ctx.fillText(r.querySelector('dt').textContent, x, ry + 40);
+      ctx.fillStyle = C.text; ctx.font = font(30, true); ctx.textAlign = 'right'; ctx.fillText(r.querySelector('dd').textContent, x + w, ry + 40);
+      ctx.font = font(30); ctx.textAlign = 'left';
+      ctx.fillStyle = C.rule; ctx.fillRect(x, ry + 62, w, 2);
+    });
+  }
+
+  // the share sheet
+  let shareBlob = null;
+  const shareLink = () => `${SITE}/?u=${encodeURIComponent(who.slug)}`;
+  const shareText = () => {
+    const card = $('cards').children[idx];
+    const line = card.querySelector('.head')?.textContent.trim() || `${card.querySelector('.huge')?.textContent.trim()} ${card.querySelector('.quip')?.textContent.trim() || ''}`;
+    return `${redact(line)} My ${YEAR} on Are.na.`;
+  };
+  async function openShare() {
+    const sheet = $('share');
+    sheet.hidden = false;
+    $('share-status').textContent = 'Making the image';
+    $('share-preview').removeAttribute('src');
+    try {
+      const cv = await drawShare($('cards').children[idx]);
+      shareBlob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+      $('share-preview').src = URL.createObjectURL(shareBlob);
+      $('share-status').textContent = '';
+    } catch (e) {
+      shareBlob = null;
+      $('share-status').textContent = `Couldn't make the image: ${e.message}`;
+    }
+    const file = shareBlob && new File([shareBlob], fileName(), { type: 'image/png' });
+    $('share-native').hidden = !(file && navigator.canShare && navigator.canShare({ files: [file] }));
+    $('share-copy').hidden = !(shareBlob && window.ClipboardItem && navigator.clipboard?.write);
+    $('share-x').href = `https://x.com/intent/post?text=${encodeURIComponent(shareText())}&url=${encodeURIComponent(shareLink())}`;
+  }
+  const fileName = () => `are-na-wrapped-${YEAR}-${who.slug}-${list[idx].name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
+  $('share-open').onclick = openShare;
+  $('share-close').onclick = () => { $('share').hidden = true; };
+  $('share').addEventListener('click', (e) => { if (e.target === $('share')) $('share').hidden = true; });
+  $('share-native').onclick = async () => {
+    try { await navigator.share({ files: [new File([shareBlob], fileName(), { type: 'image/png' })], text: shareText(), url: shareLink() }); } catch {}
+  };
+  $('share-save').onclick = () => {
+    if (!shareBlob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(shareBlob); a.download = fileName();
+    document.body.append(a); a.click(); a.remove();
+  };
+  $('share-copy').onclick = async () => {
+    try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': shareBlob })]); $('share-status').textContent = 'Image copied. Paste it into a post.'; }
+    catch { $('share-status').textContent = 'Your browser wouldn\'t copy the image. Save it instead.'; }
+  };
+  $('share-link').onclick = async () => {
+    try { await navigator.clipboard.writeText(shareLink()); $('share-status').textContent = 'Link copied.'; }
+    catch { $('share-status').textContent = shareLink(); }
+  };
+
   // ---------- start ----------
-  const cacheKey = (slug) => `arena-wrapped:v2:${slug}:${YEAR}`;
+  const cacheKey = (slug) => `arena-wrapped:v2${authed ? 'p' : ''}:${slug}:${YEAR}`;
   function cleanSlug(v) {
     v = v.trim().replace(/^@/, '');
     const m = v.match(/are\.na\/([^/?#\s]+)/i);
     return (m ? m[1] : v).toLowerCase();
   }
   async function run(slug) {
+    authed = !!(token && me && me.slug === slug);
+    const store = authed ? sessionStorage : localStorage;
     $('error').hidden = true;
     $('loading').hidden = false;
     $('form').querySelector('button').disabled = true;
@@ -540,11 +831,11 @@
     const q = new URLSearchParams(location.search); q.set('u', slug);
     history.replaceState(null, '', `?${q}`);
     try {
-      let data = tryStore(() => JSON.parse(localStorage.getItem(cacheKey(slug))));
+      let data = tryStore(() => JSON.parse(store.getItem(cacheKey(slug))));
       // keep a copy for six hours so a second look is instant
       if (!data || Date.now() - new Date(data.fetched) > 6 * 36e5) {
         data = await gather(slug);
-        tryStore(() => localStorage.setItem(cacheKey(slug), JSON.stringify(data)));
+        tryStore(() => store.setItem(cacheKey(slug), JSON.stringify(data)));
       }
       play(analyze(data));
     } catch (e) {
@@ -560,6 +851,13 @@
     const slug = cleanSlug($('slug').value);
     if (slug) run(slug);
   });
+  $('signin').onclick = () => signIn();
+  $('signout').onclick = () => signOut();
+  showSignIn();
   const fromUrl = params.get('u');
-  if (fromUrl) { $('slug').value = fromUrl; run(cleanSlug(fromUrl)); }
+  if (params.get('code') && CLIENT_ID) {
+    finishSignIn(params.get('code'), params.get('state'))
+      .then(() => { showSignIn(); run(me.slug); })
+      .catch((e) => { $('error').hidden = false; $('error').textContent = e.message; showSignIn(); });
+  } else if (fromUrl) { $('slug').value = fromUrl; run(cleanSlug(fromUrl)); }
 })();
