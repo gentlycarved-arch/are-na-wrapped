@@ -645,7 +645,7 @@
     $('ticker').innerHTML = '';
   }
 
-  // ---------- share: draw the chapter on screen as a 1080×1350 image ----------
+  // ---------- share: draw the chapter on screen as a square image ----------
   const SITE = 'https://are-na-wrapped.com';
   const C = { bg: '#fff', text: '#333', muted: '#696969', rule: '#ededed', border: '#dedede', green: '#238020', greenBorder: '#b4d6b3', bar: '#dedede', hi: '#333', tile: '#f4f4f4' };
   const loadImg = (src) => new Promise((res) => {
@@ -691,9 +691,23 @@
   const shareOf = (el) => redact(el ? (el.dataset.share ?? el.textContent.trim()) : '');
   const font = (px, bold) => `${bold ? 'bold ' : ''}${px}px Arial, Helvetica, sans-serif`;
 
-  // Simple, landscape (X shows 16:9 uncropped): label, one big line, one short line, one picture.
+  // Square and crop-safe: X shows a single square whole, and crops several images to roughly 7:8 to 8:7,
+  // so everything sits inside a wide margin and stacks top to bottom.
+  // The card is drawn, then set smaller in the middle of a white square so there's room all around.
+  const ZOOM = 0.74;
   async function drawShare(card) {
-    const W = 1600, H = 900, P = 88;
+    const inner = await drawCard(card);
+    const S = 1200, w = Math.round(S * ZOOM);
+    const cv = document.createElement('canvas');
+    cv.width = S; cv.height = S;
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = C.bg; ctx.fillRect(0, 0, S, S);
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(inner, (S - w) / 2, (S - w) / 2, w, w);
+    return cv;
+  }
+  async function drawCard(card) {
+    const W = 1200, H = 1200, P = 110, TW = W - P * 2;
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d');
@@ -701,52 +715,49 @@
     const side = card.querySelector('.side'), main = card.querySelector('.main');
     const q = (sel) => shareOf(side.querySelector(sel));
     const hasPic = main && main.querySelector('.bars, .cal, .chan, .block:not([data-priv]) img, .mosaic > div:not([data-priv]) img');
-    const isCal = !!main?.querySelector('.cal');
-    const S = 560, SW = isCal ? 780 : S, TW = hasPic ? W - P * 2 - SW - 80 : W - P * 2;
 
     // top: Are.na / Name / Year, like the page
-    ctx.font = font(34, true);
+    ctx.font = font(32, true);
     let x = P;
+    const top = P + 20;
     ['Are.na', who.name || who.slug, `${YEAR}`].forEach((t, i, arr) => {
       const last = i === arr.length - 1;
       ctx.fillStyle = last ? C.text : C.muted;
-      const ft = fitText(ctx, t, last ? W - P - x : 560);
-      ctx.fillText(ft, x, P + 24); x += ctx.measureText(ft).width;
-      if (!last) { ctx.fillStyle = C.muted; ctx.fillText(' / ', x, P + 24); x += ctx.measureText(' / ').width; }
+      const ft = fitText(ctx, t, last ? W - P - x : 520);
+      ctx.fillText(ft, x, top); x += ctx.measureText(ft).width;
+      if (!last) { ctx.fillStyle = C.muted; ctx.fillText(' / ', x, top); x += ctx.measureText(' / ').width; }
     });
 
     // label with its rule
-    let y = P + 140;
-    ctx.fillStyle = C.muted; ctx.font = font(28); ctx.fillText(fitText(ctx, q('.sec'), TW), P, y);
+    let y = top + 84;
+    ctx.fillStyle = C.muted; ctx.font = font(30); ctx.fillText(fitText(ctx, q('.sec'), TW), P, y);
     ctx.fillStyle = C.rule; ctx.fillRect(P, y + 18, TW, 2);
     y += 18;
 
-    const huge = q('.huge'), head = q('.head');
-    let headLines = 0;
-    if (huge) {
-      ctx.fillStyle = C.text; ctx.font = font(200, true);
-      y += 190; ctx.fillText(huge, P - 6, y);
-    } else if (head) {
-      const xl = side.querySelector('.head')?.classList.contains('xl');
-      const hs = xl ? 104 : 72, lh = xl ? 112 : 84;
+    // the headline, then one witty line
+    const head = q('.head');
+    const xl = side.querySelector('.head')?.classList.contains('xl');
+    if (head) {
+      const hs = xl ? 96 : 66, lh = xl ? 102 : 76;
       ctx.fillStyle = C.text; ctx.font = font(hs, true);
-      y += xl ? 30 : 16;
-      const hl = wrapLines(ctx, head, TW, xl ? 2 : 3);
-      headLines = hl.length;
-      hl.forEach((l) => { y += lh; ctx.fillText(l, P, y); });
+      y += xl ? 22 : 14;
+      wrapLines(ctx, head, TW, 3).forEach((l) => { y += lh; ctx.fillText(l, P, y); });
     }
     const quip = shareOf(side.querySelector('.quip'));
-    ctx.fillStyle = C.text; ctx.font = font(38);
-    y += 22;
-    wrapLines(ctx, quip, TW, huge || headLines <= 2 ? 3 : 2).forEach((l) => { y += 52; ctx.fillText(l, P, y); });
+    ctx.fillStyle = C.text; ctx.font = font(40);
+    y += 18;
+    wrapLines(ctx, quip, TW, hasPic ? 2 : 4).forEach((l) => { y += 52; ctx.fillText(l, P, y); });
 
-    if (hasPic) await drawVisual(ctx, main, side, W - P - SW, (H - S) / 2 + 10, SW, S);
+    // one picture below, centred, filling what's left above the footer
+    const foot = H - P;
+    const picTop = y + 50, picH = foot - 60 - picTop;
+    if (hasPic && picH > 140) await drawVisual(ctx, main, side, P, picTop, TW, picH);
 
     // bottom
-    ctx.font = font(26); ctx.fillStyle = C.muted;
-    ctx.fillText(`are.na/${who.slug}`, P, H - P + 20);
-    ctx.textAlign = 'right'; ctx.fillStyle = C.text; ctx.font = font(26, true);
-    ctx.fillText('are-na-wrapped.com', W - P, H - P + 20); ctx.textAlign = 'left';
+    ctx.font = font(28); ctx.fillStyle = C.muted;
+    ctx.fillText(`are.na/${who.slug}`, P, foot);
+    ctx.textAlign = 'right'; ctx.fillStyle = C.text; ctx.font = font(28, true);
+    ctx.fillText('are-na-wrapped.com', W - P, foot); ctx.textAlign = 'left';
     return cv;
   }
 
