@@ -629,47 +629,70 @@
   let twinRun = 0;
   async function findTwin(a) {
     const my = ++twinRun;
-    const key = `arena-wrapped:twin:v2:${a.user.slug}:${YEAR}`;
+    const key = `arena-wrapped:twin:v3:${a.user.slug}:${YEAR}`;
     const cached = tryStore(() => JSON.parse(sessionStorage.getItem(key)));
     if (cached) return renderTwin(a, cached);
     const all = [...a.blocks.values()].filter((b) => !b.priv);
     const found = all.filter((b) => b.maker && b.maker.slug !== a.user.slug);
     const own = all.filter((b) => b.maker?.slug === a.user.slug);
-    const want = Math.min(all.length, Math.max(300, rateLimit * 8));
+    // learn this account's limit first (guest 30, free 120, premium 300, supporter 600 a minute)
+    const ended = () => {
+      const el = document.querySelector('[data-twin] .side');
+      if (el) el.innerHTML = `${sec('Your Are.na twin')}<h2 class="head">Your sign-in ended.</h2><p class="quip">Sign in again and we'll finish finding your twin.</p>`;
+    };
+    if (authed) { try { await api('/me'); } catch (e) { if (e.status === 401) return ended(); } }
+    if (my !== twinRun) return;
+    // about two minutes of lookups at that limit, never fewer than 300 (or all of them, if fewer)
+    const want = Math.min(all.length, Math.max(300, Math.round(rateLimit * 2)));
     const nOwn = Math.min(own.length, Math.round(want * 0.15));
     const sample = [...spread(found, want - nOwn), ...spread(own, nOwn)];
     const tally = new Map();
-    let done = 0;
+    let done = 0, next = 0, stop = false;
     const started = Date.now();
-    for (const b of sample) {
-      if (my !== twinRun) return;
-      try {
-        const r = await api(`/blocks/${b.id}/connections`, { per: 100 });
-        for (const c of r.data || []) {
-          const o = c.owner;
-          if (!o || o.type !== 'User' || o.slug === a.user.slug || o.slug === b.maker?.slug) continue;
-          if (c.visibility !== 'public') continue;
-          const t = tally.get(o.slug) || { user: { slug: o.slug, name: o.name || o.slug, avatar: o.avatar, initials: o.initials }, ids: new Set(), chans: {} };
-          t.ids.add(b.id);
-          const title = (c.title || c.slug || '').trim();
-          t.chans[title] = (t.chans[title] || 0) + 1;
-          tally.set(o.slug, t);
-        }
-      } catch (e) { if (e.status === 401) return; }
-      done++;
-      const p = document.getElementById('twin-progress');
-      if (p) {
-        // time left from the pace so far (Are.na lets short bursts through, so it beats the per-minute figure)
-        const mins = Math.ceil(((Date.now() - started) / done) * (sample.length - done) / 60000);
-        let lead = null;
-        for (const t of tally.values()) if (!lead || t.ids.size > lead.ids.size) lead = t;
-        p.textContent = `${fmt(done)} of ${fmt(sample.length)} blocks checked${mins > 1 ? `, about ${mins} minutes left` : ''}.`
-          + (lead && lead.ids.size >= 2 ? ` In the lead so far: ${lead.user.name}, ${lead.ids.size} shared.` : '');
+    const leaders = () => [...tally.values()].sort((x, y) => y.ids.size - x.ids.size);
+    async function lookup(b) {
+      const r = await api(`/blocks/${b.id}/connections`, { per: 100 });
+      for (const c of r.data || []) {
+        const o = c.owner;
+        if (!o || o.type !== 'User' || o.slug === a.user.slug || o.slug === b.maker?.slug) continue;
+        if (c.visibility !== 'public') continue;
+        const t = tally.get(o.slug) || { user: { slug: o.slug, name: o.name || o.slug, avatar: o.avatar, initials: o.initials }, ids: new Set(), chans: {} };
+        t.ids.add(b.id);
+        const title = (c.title || c.slug || '').trim();
+        t.chans[title] = (t.chans[title] || 0) + 1;
+        tally.set(o.slug, t);
       }
     }
+    function progress() {
+      const p = document.getElementById('twin-progress');
+      if (!p) return;
+      // time left from the pace so far
+      const mins = Math.ceil(((Date.now() - started) / done) * (sample.length - done) / 60000);
+      const lead = leaders()[0];
+      p.textContent = `${fmt(done)} of ${fmt(sample.length)} blocks checked${mins > 1 ? `, about ${mins} minutes left` : ''}.`
+        + (lead && lead.ids.size >= 2 ? ` In the lead so far: ${lead.user.name}, ${lead.ids.size} shared.` : '');
+    }
+    async function worker() {
+      while (!stop && next < sample.length) {
+        if (my !== twinRun) { stop = true; return; }
+        const b = sample[next++];
+        try { await lookup(b); } catch (e) { if (e.status === 401) { stop = true; ended(); return; } }
+        done++;
+        progress();
+        // stop early once someone is clearly ahead: at least 6 shared and twice the runner-up
+        if (done >= 150 && done % 10 === 0) {
+          const [first, second] = leaders();
+          if (first && first.ids.size >= 6 && first.ids.size >= 2 * (second?.ids.size || 0)) stop = true;
+        }
+      }
+    }
+    // a few lookups at once, so faster accounts actually use their limit
+    const lanes = Math.max(1, Math.min(6, Math.round(rateLimit / 60)));
+    await Promise.all(Array.from({ length: lanes }, worker));
+    if (my !== twinRun) return;
     const cands = [...tally.values()].filter((t) => t.ids.size >= 2).sort((x, y) => y.ids.size - x.ids.size).slice(0, 8);
     const pg = document.getElementById('twin-progress');
-    if (pg) pg.textContent = `All ${fmt(sample.length)} checked. Weighing up the closest ${cands.length} matches…`;
+    if (pg) pg.textContent = `${fmt(done)} checked. Weighing up the closest ${cands.length} matches…`;
     for (const t of cands) {
       if (my !== twinRun) return;
       try { const u = await api(`/users/${encodeURIComponent(t.user.slug)}`); t.channels = u.counts?.channels || 0; } catch { t.channels = 0; }
@@ -678,7 +701,7 @@
     if (my !== twinRun) return;
     cands.sort((x, y) => y.score - x.score);
     const result = {
-      checked: sample.length,
+      checked: done,
       list: cands.slice(0, 3).map((t) => ({
         user: t.user, ids: [...t.ids], channels: t.channels,
         topChan: Object.entries(t.chans).sort((x, y) => y[1] - x[1])[0]?.[0] || '',
