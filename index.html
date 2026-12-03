@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Are.na Wrapped</title>
+<meta name="description" content="Your year on Are.na, from the blocks you actually connected.">
+<link rel="stylesheet" href="wrapped.css">
+</head>
+<body>
+  <div id="start">
+    <header class="topbar"><span class="mark">Are.na Wrapped</span></header>
+    <main class="wrap">
+      <h1 class="crumbs">Are.na<i>/</i>Wrapped<i>/</i><b id="year-label"></b></h1>
+      <div class="start-grid">
+        <form id="form" class="ask" autocomplete="off">
+          <p class="sec">Your username</p>
+          <label class="field"><span>are.na/</span><input id="slug" name="slug" placeholder="username" spellcheck="false" autocapitalize="off" required aria-label="Are.na username"></label>
+          <button class="btn go" type="submit">Wrap my year</button>
+          <p id="error" class="error" hidden></p>
+        </form>
+        <div>
+          <p class="sec">Info</p>
+          <p class="lede">Your year on Are.na, from the blocks you actually connected: what you saved, when, where it went and whose eye you kept borrowing.</p>
+          <dl class="info">
+            <div><dt>Reads</dt><dd>Public and closed channels</dd></div>
+            <div><dt>Private channels</dt><dd>Stay private</dd></div>
+            <div><dt>Takes</dt><dd>About a minute, more for big accounts</dd></div>
+            <div><dt>Made by</dt><dd>Not Are.na. Unofficial</dd></div>
+          </dl>
+        </div>
+        <div id="loading" hidden>
+          <p class="sec">Reading</p>
+          <dl class="info">
+            <div><dt>Channel</dt><dd id="load-title">Finding your channels</dd></div>
+            <div><dt>Progress</dt><dd id="load-detail">Starting</dd></div>
+            <div><dt>Found so far</dt><dd id="load-count">0 blocks</dd></div>
+          </dl>
+          <div class="load-bar"><div id="load-fill"></div></div>
+          <p class="lede" id="load-wait" style="margin-top:10px"></p>
+        </div>
+      </div>
+      <div class="ticker" id="ticker"></div>
+    </main>
+  </div>
+
+  <div id="story" hidden>
+    <div class="story-top">
+      <header class="topbar">
+        <span class="mark">Are.na Wrapped</span>
+        <span class="btns">
+          <button class="btn" id="prev" type="button">Back</button>
+          <button class="btn go" id="next" type="button">Next</button>
+          <button class="btn" id="close" type="button">Close</button>
+        </span>
+      </header>
+      <div class="progress" id="progress"></div>
+    </div>
+    <main class="wrap">
+      <h1 class="crumbs" id="crumbs"></h1>
+      <div class="stage">
+        <nav class="view" aria-label="Chapters"><p class="sec">View</p><ol id="view"></ol></nav>
+        <div id="cards"></div>
+      </div>
+    </main>
+  </div>
+
+  <script src="wrapped.js"></script>
+</body>
+</html>
