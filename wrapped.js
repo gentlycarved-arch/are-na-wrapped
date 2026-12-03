@@ -878,14 +878,18 @@
     const head = q('.head');
     const xl = side.querySelector('.head')?.classList.contains('xl');
     if (head) {
-      const hs = xl ? 96 : 66, lh = xl ? 102 : 76;
-      ctx.fillStyle = C.text; ctx.font = font(hs, true);
+      // big headings shrink to sit on one line (down to 58px); only longer ones wrap
+      let hs = xl ? 96 : 66;
+      ctx.font = font(hs, true);
+      if (xl) { while (hs > 58 && ctx.measureText(head).width > TW) { hs -= 2; ctx.font = font(hs, true); } }
+      const lh = Math.round(hs * 1.08);
+      ctx.fillStyle = C.text;
       y += xl ? 22 : 14;
       wrapLines(ctx, head, TW, 3).forEach((l) => { y += lh; ctx.fillText(l, P, y); });
     }
     const quip = shareOf(side.querySelector('.quip'));
     ctx.fillStyle = C.text; ctx.font = font(40);
-    y += 18;
+    y += 30;
     wrapLines(ctx, quip, TW, hasPic ? 2 : 4).forEach((l) => { y += 52; ctx.fillText(l, P, y); });
 
     // one picture below, centred, filling what's left above the footer
@@ -912,7 +916,9 @@
       const ox = x + (w - (s * cols + g * (cols - 1))) / 2;
       const imgs = await Promise.all(els.map((el) => loadImg(el.querySelector('img').src)));
       imgs.forEach((im, i) => {
-        const cx = ox + (i % cols) * (s + g), cy = y + Math.floor(i / cols) * (s + g);
+        const row = Math.floor(i / cols), inRow = Math.min(cols, n - row * cols);
+        const rx = ox + ((cols - inRow) * (s + g)) / 2; // a shorter last row sits in the middle
+        const cx = rx + (i % cols) * (s + g), cy = y + row * (s + g);
         if (!im) { ctx.fillStyle = C.tile; ctx.fillRect(cx, cy, s, s); return; }
         const k = Math.min(s / im.naturalWidth, s / im.naturalHeight);
         const dw = im.naturalWidth * k, dh = im.naturalHeight * k;
