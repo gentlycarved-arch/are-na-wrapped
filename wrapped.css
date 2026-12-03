@@ -207,3 +207,4 @@ a.btn { text-decoration: none; display: inline-block; }
 }
 .year-pick:hover, .year-pick:focus-visible { text-decoration-style: solid; outline: none; }
 .year-pick option { font-size: 16px; font-weight: normal; }
+.unofficial a { color: var(--text); font-weight: bold; text-decoration: underline; text-underline-offset: 3px; }
