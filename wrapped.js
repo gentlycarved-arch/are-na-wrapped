@@ -741,6 +741,7 @@
     }
     el.querySelector('.side').innerHTML = side;
     el.querySelector('.main').innerHTML = main;
+    el.dataset.twinDone = '1';
   }
   $('next').onclick = () => show(idx + 1);
   $('prev').onclick = () => show(idx - 1);
@@ -841,7 +842,7 @@
     post: { W: 1080, H: 1350, zoom: 0.86, name: 'instagram-post' },
     story: { W: 1080, H: 1920, zoom: 0.9, name: 'instagram-story' },
   };
-  let shareFormat = 'x', drawIdx = 0;
+  let shareFormat = 'x', drawIdx = 0, usedImgs = new Set();
   async function drawShare(card, fmt = shareFormat) {
     const f = FORMATS[fmt];
     const inner = await drawCard(card);
@@ -994,7 +995,14 @@
       return;
     }
     const imgs = [...main.querySelectorAll('.block:not([data-priv]), .mosaic > div:not([data-priv])')].filter((el) => el.querySelector('img'));
-    const pick = imgs.length ? [imgs[(drawIdx * 7) % imgs.length]] : [];
+    // start somewhere different per chapter, and in a Save all, skip pictures already used on another slide
+    let pick = [];
+    for (let k = 0; k < imgs.length; k++) {
+      const el = imgs[(drawIdx * 7 + k) % imgs.length];
+      const src = el.querySelector('img')?.src;
+      if (!usedImgs.has(src)) { pick = [el]; usedImgs.add(src); break; }
+    }
+    if (!pick.length && imgs.length) pick = [imgs[(drawIdx * 7) % imgs.length]];
     if (pick.length) {
       const n = pick.length, cols = n === 1 ? 1 : n <= 2 ? 2 : 3, rows = Math.ceil(n / cols), g = 28, capH = n === 1 ? 0 : 40;
       const s = Math.min((w - g * (cols - 1)) / cols, (h - (g + capH) * (rows - 1) - capH) / rows);
@@ -1050,6 +1058,7 @@
     $('share-preview').removeAttribute('src');
     try {
       drawIdx = idx;
+      usedImgs = new Set();
       $('share-preview').style.aspectRatio = `${FORMATS[shareFormat].W} / ${FORMATS[shareFormat].H}`;
       const cv = await drawShare($('cards').children[idx]);
       const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
@@ -1085,10 +1094,14 @@
     btn.disabled = true;
     const files = [];
     const cards = [...$('cards').children];
+    usedImgs = new Set();
     try {
+      // chapters about one particular block claim theirs before the rest choose
+      const firstOnes = cards.map((c, i) => i).filter((i) => ['The first one', 'The latest'].includes(list[i].name));
+      for (const i of firstOnes) { drawIdx = i; await drawCard(cards[i]); }
       for (let i = 0; i < cards.length; i++) {
         const c = cards[i];
-        if (c.hasAttribute('data-twin') && c.querySelector('#twin-progress')) continue; // twin not found yet
+        if (c.hasAttribute('data-twin') && !c.dataset.twinDone) continue; // twin not found (yet)
         $('share-status').textContent = `Making ${i + 1} of ${cards.length}…`;
         drawIdx = i;
         const cv = await drawShare(c);
@@ -1101,6 +1114,7 @@
       a.download = `are-na-wrapped-${YEAR}-${who.slug}-${FORMATS[shareFormat].name}.zip`;
       document.body.append(a); a.click(); a.remove();
       const twinLeft = cards.some((c) => c.hasAttribute('data-twin') && c.querySelector('#twin-progress'));
+      // (an ended sign-in leaves the twin out without that note)
       $('share-status').textContent = `Saved ${files.length} images.${twinLeft ? ' Your twin is still being found, so it isn\'t in there yet.' : ''}`;
     } catch (e) {
       $('share-status').textContent = `Couldn't save them all: ${e.message}`;
