@@ -8,10 +8,19 @@
   let YEAR = Math.min(NOW_YEAR, Math.max(FIRST_YEAR, parseInt(params.get('year'), 10) || NOW_YEAR));
   const $ = (id) => document.getElementById(id);
   // the year in the title is a dropdown: pick any year back to the start of Are.na
-  const yearOptions = () => Array.from({ length: NOW_YEAR - FIRST_YEAR + 1 }, (_, i) => NOW_YEAR - i)
+  // before signing in we don't know when someone joined, so the year is plain text
+  let minYear = null, isBusy = false;
+  const yearOptions = () => Array.from({ length: NOW_YEAR - minYear + 1 }, (_, i) => NOW_YEAR - i)
     .map((y) => `<option value="${y}"${y === YEAR ? ' selected' : ''}>${y}</option>`).join('');
-  const yearPicker = () => `<select class="year-pick" aria-label="Year">${yearOptions()}</select>`;
-  $('year-label').outerHTML = yearPicker();
+  const yearPicker = () => (minYear && minYear < NOW_YEAR
+    ? `<select class="year-pick" aria-label="Year">${yearOptions()}</select>`
+    : `<b>${YEAR}</b>`);
+  const yearSlot = () => `<span class="year-slot">${yearPicker()}</span>`;
+  $('year-label').outerHTML = yearSlot();
+  function refreshYears() {
+    document.querySelectorAll('.year-slot').forEach((el) => { el.innerHTML = yearPicker(); });
+    document.querySelectorAll('.year-pick').forEach((el) => { el.disabled = isBusy; });
+  }
   function setYear(y) {
     YEAR = Number(y);
     document.querySelectorAll('.year-pick').forEach((el) => { el.value = YEAR; });
@@ -75,7 +84,7 @@
     token = (await r.json()).access_token;
     authed = true;
     const u = await api('/me');
-    me = { slug: u.slug, name: u.name };
+    me = { slug: u.slug, name: u.name, joined: u.created_at };
     tryStore(() => { sessionStorage.setItem('aw:token', token); sessionStorage.setItem('aw:me', JSON.stringify(me)); });
   }
   function signOut() {
@@ -84,11 +93,19 @@
     showSignIn();
   }
   function showSignIn() {
-    $('signin-box').hidden = !CLIENT_ID;
-    $('signin').hidden = !!me;
+    $('signin-btn').hidden = !!me;
     $('signed-in').hidden = !me;
-    if (me) { $('me-name').textContent = me.name || me.slug; $('slug').value = me.slug; }
+    if (me) $('me-name').textContent = me.name || me.slug;
+    minYear = me && me.joined ? Math.max(FIRST_YEAR, new Date(me.joined).getFullYear()) : null;
+    if (minYear && YEAR < minYear) setYear(minYear);
+    if (!me && YEAR !== NOW_YEAR) setYear(NOW_YEAR);
+    refreshYears();
   }
+  const busy = (on) => {
+    isBusy = on;
+    ['signin-btn', 'see-mine'].forEach((id) => { $(id).disabled = on; });
+    document.querySelectorAll('.year-pick').forEach((el) => { el.disabled = on; });
+  };
 
   // ---------- the API, paced to Are.na's guest limit (30 a minute) ----------
   let waitUntil = 0;
@@ -152,6 +169,11 @@
   }
 
   async function gather(slug, myRun) {
+    if (authed) {
+      const mine = await api('/me'); // only answers when the sign-in is still good
+      if (mine.slug !== slug) throw Object.assign(new Error('signed out'), { status: 401 });
+      if (!me.joined) { me.joined = mine.created_at; tryStore(() => sessionStorage.setItem('aw:me', JSON.stringify(me))); showSignIn(); }
+    }
     const user = await api(`/users/${encodeURIComponent(slug)}`);
     // the account didn't exist yet that year: nothing to read
     if (new Date(user.created_at).getFullYear() > YEAR) {
@@ -560,7 +582,7 @@
     const mTop = a.makers[0] && a.makers[0][1] >= 3 ? a.makerInfo[a.makers[0][0]] : null;
     add('Your year', `${sec(`${esc(user.name || user.slug)} · ${YEAR}`)}<p class="huge">${fmt(N)}</p><p class="quip">blocks connected on Are.na in ${YEAR}.</p>
       ${info([['Top channel', esc(ch(topSlug).title)], ['Busiest month', MONTHS[top]], ['Biggest day', `${longDate(bigD)}, ${fmt(n)}`], ['Your hour', hourName(peak)], ['Longest streak', plural(a.best.len, 'day')], srcTop && ['Top source', esc(srcTop)], mTop && ['Most connected from', esc(mTop.name || mTop.slug)]])}
-      <div class="links"><a class="btn go" href="https://www.are.na/${esc(user.slug)}" target="_blank" rel="noopener" style="text-decoration:none">Open your Are.na</a><button class="btn" type="button" data-share>Share this</button><button class="btn" type="button" data-restart>See it again</button><button class="btn" type="button" data-other>Try another name</button></div>`,
+      <div class="links"><a class="btn go" href="https://www.are.na/${esc(user.slug)}" target="_blank" rel="noopener" style="text-decoration:none">Open your Are.na</a><button class="btn" type="button" data-share>Share this</button><button class="btn" type="button" data-restart>See it again</button><button class="btn" type="button" data-other>Sign out</button></div>`,
       `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 16).map((s) => `<div${privSlugs.has(s.ch) ? ' data-priv' : ''}><img crossorigin="anonymous" src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
     return out;
   }
@@ -572,7 +594,7 @@
     [...$('cards').children].forEach((c, k) => c.classList.toggle('on', k === idx));
     [...$('progress').children].forEach((p, k) => p.classList.toggle('done', k <= idx));
     [...$('view').querySelectorAll('button')].forEach((b, k) => b.setAttribute('aria-current', k === idx));
-    $('crumbs').innerHTML = `Are.na<i>/</i>${esc(who.name || who.slug)}<i>/</i>${yearPicker()}<i>/</i><b>${esc(list[idx].name)}</b>`;
+    $('crumbs').innerHTML = `Are.na<i>/</i>${esc(who.name || who.slug)}<i>/</i>${yearSlot()}<i>/</i><b>${esc(list[idx].name)}</b>`;
     $('prev').disabled = idx === 0;
     $('next').disabled = idx === list.length - 1;
     window.scrollTo(0, 0);
@@ -614,15 +636,13 @@
   $('cards').addEventListener('click', (e) => {
     if (e.target.closest('[data-restart]')) show(0);
     if (e.target.closest('[data-share]')) openShare();
-    if (e.target.closest('[data-other]')) reset(true);
+    if (e.target.closest('[data-other]')) { signOut(); reset(); }
   });
   function reset(clear) {
     $('story').hidden = true;
     $('start').hidden = false;
-    $('form').hidden = false;
     $('loading').hidden = true;
     $('ticker').innerHTML = '';
-    if (clear) { $('slug').value = ''; history.replaceState(null, '', location.pathname); $('slug').focus(); }
   }
 
   // ---------- share: draw the chapter on screen as a 1080×1350 image ----------
@@ -824,7 +844,7 @@
 
   // the share sheet
   let shareBlob = null;
-  const shareLink = () => `${SITE}/?u=${encodeURIComponent(who.slug)}`;
+  const shareLink = () => SITE + '/';
   const shareText = () => {
     const card = $('cards').children[idx];
     const line = shareOf(card.querySelector('.head')) || `${shareOf(card.querySelector('.huge'))} ${shareOf(card.querySelector('.quip'))}`;
@@ -895,16 +915,13 @@
     const store = authed ? sessionStorage : localStorage;
     $('error').hidden = true;
     $('loading').hidden = false;
-    $('form').querySelector('button').disabled = true;
-    document.querySelectorAll('.year-pick').forEach((el) => { el.disabled = true; });
+    busy(true);
     $('ticker').innerHTML = '';
     $('load-title').textContent = 'Finding your channels';
     $('load-detail').textContent = 'Starting';
     $('load-count').textContent = '0 blocks';
     $('load-fill').style.width = '0';
-    const q = new URLSearchParams(location.search); q.set('u', slug);
-    if (YEAR !== NOW_YEAR) q.set('year', YEAR); else q.delete('year');
-    history.replaceState(null, '', `?${q}`);
+    history.replaceState(null, '', YEAR !== NOW_YEAR ? `?year=${YEAR}` : location.pathname);
     try {
       let data = tryStore(() => JSON.parse(store.getItem(cacheKey(slug))));
       // keep a copy for six hours so a second look is instant
@@ -918,39 +935,34 @@
     } catch (e) {
       if (e.stale || myRun !== runId) return;
       if (e.status === 401) {
-        // the sign-in was revoked or ran out: forget it and read the public year instead
+        // the sign-in was revoked or ran out: forget it and ask again
         signOut();
+        $('loading').hidden = true;
         $('error').hidden = false;
-        $('error').textContent = 'Your Are.na sign-in ended, so this is your public year. Sign in again to add private channels.';
-        return run(slug);
+        $('error').textContent = 'Your Are.na sign-in ended. Sign in again to see your year.';
+        return;
       }
       $('loading').hidden = true;
       $('error').hidden = false;
       $('error').textContent = e.status === 404 ? `There's no Are.na account called “${slug}”. Check the name in your profile link.` : `Something went wrong: ${e.message}`;
     } finally {
       if (myRun === runId) {
-        $('form').querySelector('button').disabled = false;
-        document.querySelectorAll('.year-pick').forEach((el) => { el.disabled = false; });
+        busy(false);
       }
     }
   }
-  $('form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const slug = cleanSlug($('slug').value);
-    if (slug) run(slug);
-  });
+  $('see-mine').onclick = () => { if (me) run(me.slug); };
   $('signin-btn').onclick = () => signIn();
   $('signout').onclick = () => signOut();
   showSignIn();
-  const fromUrl = params.get('u');
   if (params.get('error') && params.get('state')) {
     tryStore(() => sessionStorage.removeItem('aw:pkce'));
     history.replaceState(null, '', location.pathname);
     $('error').hidden = false;
-    $('error').textContent = params.get('error') === 'access_denied' ? 'No problem. You can still wrap your public year.' : 'Are.na couldn\'t sign you in. Try again in a moment.';
+    $('error').textContent = params.get('error') === 'access_denied' ? 'No problem. Sign in whenever you like.' : 'Are.na couldn\'t sign you in. Try again in a moment.';
   } else if (params.get('code') && CLIENT_ID) {
     finishSignIn(params.get('code'), params.get('state'))
       .then(() => { showSignIn(); run(me.slug); })
       .catch((e) => { $('error').hidden = false; $('error').textContent = e.message; showSignIn(); });
-  } else if (fromUrl) { $('slug').value = fromUrl; run(cleanSlug(fromUrl)); }
+  } else if (me && token) run(me.slug); // still signed in from earlier in this tab
 })();

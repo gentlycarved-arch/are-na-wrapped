@@ -213,3 +213,8 @@ a.btn { text-decoration: none; display: inline-block; }
 .center { max-width: 540px; }
 .center .field { height: 48px; padding: 0 14px; font-size: 18px; }
 .center .ask .btn { height: 48px; padding: 0 18px; font-size: 14px; }
+
+/* sign-in only landing */
+.btn.big { height: 48px; padding: 0 22px; font-size: 14px; }
+#signin-box .note { color: var(--muted); font-size: 12.5px; margin: 14px auto 0; max-width: 36ch; }
+#signin-box .signed { margin: 12px 0 0; color: var(--muted); }
