@@ -127,7 +127,7 @@ a { color: inherit; }
 
 .card { display: none; }
 .card.on { display: grid; gap: 28px; animation: in .3s ease both; }
-@media (min-width: 900px) { .card.on { grid-template-columns: minmax(260px, 340px) 1fr; gap: 48px; align-items: start; } }
+@media (min-width: 900px) { .card.on { grid-template-columns: minmax(300px, 420px) 1fr; gap: 56px; align-items: start; } }
 @keyframes in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .card.on { animation: none; } }
 .side { min-width: 0; }
@@ -136,7 +136,7 @@ a { color: inherit; }
 @media (min-width: 900px) { .huge { font-size: 104px; } }
 .head { font-size: 22px; line-height: 1.22; font-weight: bold; color: var(--text); margin: 14px 0 10px; overflow-wrap: anywhere; }
 @media (min-width: 900px) { .head { font-size: 28px; } }
-.quip { font-size: 16px; line-height: 1.4; margin: 0 0 10px; max-width: 34ch; }
+.quip { font-size: 16px; line-height: 1.45; margin: 0 0 12px; max-width: 46ch; }
 .side .info { margin-top: 18px; }
 .side .sec:not(:first-child) { margin-top: 24px; }
 .side .sec + .info { margin-top: 0; }
@@ -222,3 +222,7 @@ a.btn { text-decoration: none; display: inline-block; }
 /* number and words as one big title: "26 new channels." */
 .head.xl { font-size: 44px; line-height: 1.04; letter-spacing: -0.015em; margin: 14px 0 14px; }
 @media (min-width: 900px) { .head.xl { font-size: 68px; } }
+
+/* roomier text: no lonely last words, a little more air between lines */
+.head, .quip, .lede, .note { text-wrap: pretty; }
+.head { line-height: 1.18; }
