@@ -108,7 +108,7 @@
   };
 
   // ---------- the API, paced to Are.na's guest limit (30 a minute) ----------
-  let waitUntil = 0;
+  let waitUntil = 0, rateLimit = 30;
   async function api(path, query = {}) {
     const url = new URL(API + path);
     Object.entries(query).forEach(([k, v]) => url.searchParams.set(k, v));
@@ -119,6 +119,7 @@
       try { r = await fetch(url, authed && token ? { headers: { Authorization: `Bearer ${token}` } } : undefined); }
       catch { waitUntil = Date.now() + 5000 * (attempt + 1); continue; } // dropped connection, or a limit reply without CORS
       const left = Number(r.headers.get('X-RateLimit-Remaining'));
+      rateLimit = Number(r.headers.get('X-RateLimit-Limit')) || rateLimit;
       const reset = Number(r.headers.get('X-RateLimit-Reset'));
       if (r.status === 429) {
         const after = Number(r.headers.get('Retry-After')) || 20;
@@ -628,15 +629,18 @@
   let twinRun = 0;
   async function findTwin(a) {
     const my = ++twinRun;
-    const key = `arena-wrapped:twin:v1:${a.user.slug}:${YEAR}`;
+    const key = `arena-wrapped:twin:v2:${a.user.slug}:${YEAR}`;
     const cached = tryStore(() => JSON.parse(sessionStorage.getItem(key)));
     if (cached) return renderTwin(a, cached);
     const all = [...a.blocks.values()].filter((b) => !b.priv);
     const found = all.filter((b) => b.maker && b.maker.slug !== a.user.slug);
     const own = all.filter((b) => b.maker?.slug === a.user.slug);
-    const sample = [...spread(found, 100), ...spread(own, 20)];
+    const want = Math.min(all.length, Math.max(300, rateLimit * 8));
+    const nOwn = Math.min(own.length, Math.round(want * 0.15));
+    const sample = [...spread(found, want - nOwn), ...spread(own, nOwn)];
     const tally = new Map();
     let done = 0;
+    const started = Date.now();
     for (const b of sample) {
       if (my !== twinRun) return;
       try {
@@ -654,9 +658,18 @@
       } catch (e) { if (e.status === 401) return; }
       done++;
       const p = document.getElementById('twin-progress');
-      if (p) p.textContent = `${done} of ${sample.length} blocks checked.`;
+      if (p) {
+        // time left from the pace so far (Are.na lets short bursts through, so it beats the per-minute figure)
+        const mins = Math.ceil(((Date.now() - started) / done) * (sample.length - done) / 60000);
+        let lead = null;
+        for (const t of tally.values()) if (!lead || t.ids.size > lead.ids.size) lead = t;
+        p.textContent = `${fmt(done)} of ${fmt(sample.length)} blocks checked${mins > 1 ? `, about ${mins} minutes left` : ''}.`
+          + (lead && lead.ids.size >= 2 ? ` In the lead so far: ${lead.user.name}, ${lead.ids.size} shared.` : '');
+      }
     }
     const cands = [...tally.values()].filter((t) => t.ids.size >= 2).sort((x, y) => y.ids.size - x.ids.size).slice(0, 8);
+    const pg = document.getElementById('twin-progress');
+    if (pg) pg.textContent = `All ${fmt(sample.length)} checked. Weighing up the closest ${cands.length} matches…`;
     for (const t of cands) {
       if (my !== twinRun) return;
       try { const u = await api(`/users/${encodeURIComponent(t.user.slug)}`); t.channels = u.counts?.channels || 0; } catch { t.channels = 0; }
