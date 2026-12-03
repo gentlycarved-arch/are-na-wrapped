@@ -635,15 +635,15 @@
     const all = [...a.blocks.values()].filter((b) => !b.priv);
     const found = all.filter((b) => b.maker && b.maker.slug !== a.user.slug);
     const own = all.filter((b) => b.maker?.slug === a.user.slug);
-    // learn this account's limit first (guest 30, free 120, premium 300, supporter 600 a minute)
+    // check the sign-in and learn this account's limit first (guest 30, free 120 a minute)
     const ended = () => {
       const el = document.querySelector('[data-twin] .side');
       if (el) el.innerHTML = `${sec('Your Are.na twin')}<h2 class="head">Your sign-in ended.</h2><p class="quip">Sign in again and we'll finish finding your twin.</p>`;
     };
     if (authed) { try { await api('/me'); } catch (e) { if (e.status === 401) return ended(); } }
     if (my !== twinRun) return;
-    // about two minutes of lookups at that limit, never fewer than 300 (or all of them, if fewer)
-    const want = Math.min(all.length, Math.max(300, Math.round(rateLimit * 2)));
+    // the same for every account, sized to a free account (120 a minute): 300 blocks, or all of them if fewer
+    const want = Math.min(all.length, 300);
     const nOwn = Math.min(own.length, Math.round(want * 0.15));
     const sample = [...spread(found, want - nOwn), ...spread(own, nOwn)];
     const tally = new Map();
@@ -686,8 +686,8 @@
         }
       }
     }
-    // a few lookups at once, so faster accounts actually use their limit
-    const lanes = Math.max(1, Math.min(6, Math.round(rateLimit / 60)));
+    // two lookups at once fits a free account's limit; a guest gets one
+    const lanes = rateLimit >= 120 ? 2 : 1;
     await Promise.all(Array.from({ length: lanes }, worker));
     if (my !== twinRun) return;
     const cands = [...tally.values()].filter((t) => t.ids.size >= 2).sort((x, y) => y.ids.size - x.ids.size).slice(0, 8);
