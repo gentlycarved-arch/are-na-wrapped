@@ -5,47 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Are.na Wrapped</title>
 <meta name="description" content="Your year on Are.na, from the blocks you actually connected.">
-<link rel="stylesheet" href="wrapped.css?v=3">
+<link rel="stylesheet" href="wrapped.css?v=4">
 </head>
 <body>
   <div id="start">
     <header class="topbar"><span class="mark">Are.na Wrapped</span></header>
-    <main class="wrap">
+    <main class="center">
       <h1 class="crumbs">Are.na<i>/</i>Wrapped<i>/</i><b id="year-label"></b></h1>
-      <div class="start-grid">
-        <form id="form" class="ask" autocomplete="off">
-          <p class="sec">Your username</p>
+      <p class="lede intro">Your year on Are.na, from the blocks you actually connected.</p>
+      <form id="form" class="ask" autocomplete="off">
+        <div class="row">
           <label class="field"><span>are.na/</span><input id="slug" name="slug" placeholder="username" spellcheck="false" autocapitalize="off" required aria-label="Are.na username"></label>
           <button class="btn go" type="submit">Wrap my year</button>
-          <p id="error" class="error" hidden></p>
-          <div id="signin-box" hidden>
-            <p class="sec" style="margin-top:28px">Private channels</p>
-            <p class="lede">Sign in to count your private channels too. It's read only, the sign-in stays in this tab, and private channels are blanked out of anything you share.</p>
-            <button class="btn" id="signin" type="button">Sign in with Are.na</button>
-            <p class="lede" id="signed-in" hidden>Signed in as <b id="me-name"></b>. Your private channels are included. <button class="btn" id="signout" type="button">Sign out</button></p>
-          </div>
-        </form>
-        <div>
-          <p class="sec">Info</p>
-          <p class="lede">Your year on Are.na, from the blocks you actually connected: what you saved, when, where it went and whose eye you kept borrowing.</p>
-          <dl class="info">
-            <div><dt>Reads</dt><dd>Public and closed channels</dd></div>
-            <div><dt>Private channels</dt><dd>Only if you sign in</dd></div>
-            <div><dt>Takes</dt><dd>About a minute, more for big accounts</dd></div>
-            <div><dt>Made by</dt><dd>Not Are.na. Unofficial</dd></div>
-          </dl>
         </div>
-        <div id="loading" hidden>
-          <p class="sec">Reading</p>
-          <dl class="info">
-            <div><dt>Channel</dt><dd id="load-title">Finding your channels</dd></div>
-            <div><dt>Progress</dt><dd id="load-detail">Starting</dd></div>
-            <div><dt>Found so far</dt><dd id="load-count">0 blocks</dd></div>
-          </dl>
-          <div class="load-bar"><div id="load-fill"></div></div>
-          <p class="lede" id="load-wait" style="margin-top:10px"></p>
-        </div>
+        <p id="error" class="error" hidden></p>
+      </form>
+      <p class="lede" id="signin-box" hidden>
+        <span id="signin">Private channels too? <button class="link" id="signin-btn" type="button">Sign in with Are.na</button></span>
+        <span id="signed-in" hidden>Signed in as <b id="me-name"></b>, private channels included. <button class="link" id="signout" type="button">Sign out</button></span>
+      </p>
+      <div id="loading" hidden>
+        <dl class="info">
+          <div><dt>Channel</dt><dd id="load-title">Finding your channels</dd></div>
+          <div><dt>Progress</dt><dd id="load-detail">Starting</dd></div>
+          <div><dt>Found so far</dt><dd id="load-count">0 blocks</dd></div>
+        </dl>
+        <div class="load-bar"><div id="load-fill"></div></div>
+        <p class="lede" id="load-wait"></p>
       </div>
+      <p class="unofficial">Unofficial. Not made by Are.na.</p>
       <div class="ticker" id="ticker"></div>
     </main>
   </div>
@@ -87,6 +75,6 @@
     </div>
   </div>
 
-  <script src="wrapped.js?v=3"></script>
+  <script src="wrapped.js?v=4"></script>
 </body>
 </html>

@@ -851,7 +851,7 @@
     const slug = cleanSlug($('slug').value);
     if (slug) run(slug);
   });
-  $('signin').onclick = () => signIn();
+  $('signin-btn').onclick = () => signIn();
   $('signout').onclick = () => signOut();
   showSignIn();
   const fromUrl = params.get('u');
