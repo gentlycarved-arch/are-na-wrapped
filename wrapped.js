@@ -728,8 +728,11 @@
       const rest = res.list.slice(1);
       const nm = t.user.name.trim();
       const said = /[.!?]$/.test(nm) ? nm : `${nm}.`;
-      side = `${sec('Your Are.na twin')}<h2 class="head xl" data-share="${esc(`My Are.na twin is ${said}`)}">${esc(said)}</h2>
-        <p class="quip">You both saved the same ${plural(n, 'block')} this year. ${quip}</p>
+      el.dataset.shareLabel = 'My Are.na twin is';
+      el.dataset.sharePost = `My Are.na twin is ${said}`;
+      el.dataset.shareCaption = `${plural(n, 'block')} we both saved`;
+      side = `${sec('Your Are.na twin')}<h2 class="head xl">${esc(said)}</h2>
+        <p class="quip" data-share="${esc(`We saved the same ${plural(n, 'block')} this year. Neither of us knew.`)}">You both saved the same ${plural(n, 'block')} this year. ${quip}</p>
         ${t.topChan ? `<p class="quip">They keep them in ${esc(t.topChan)}.</p>` : ''}
         ${rest.length ? `<p class="sec" style="margin-top:18px">Also close</p><ul class="people">${rest.map((x) => `<li>${avatar(x.user)}<b>${esc(x.user.name)}</b><span>${fmt(x.ids.length)} shared</span></li>`).join('')}</ul>` : ''}
         ${info([['Shared blocks', fmt(n)], ['Their channels', fmt(t.channels)], ['Blocks checked', `${fmt(res.checked)} of ${fmt(a.blocks.size)}`]])}
@@ -793,6 +796,16 @@
       else { lines.push(line); line = w; }
     }
     if (line) lines.push(line);
+    // don't leave one word alone on the last line: bring the word before it down too
+    const n = lines.length;
+    if (n > 1 && !/\s/.test(lines[n - 1])) {
+      const prev = lines[n - 2].split(' ');
+      if (prev.length > 2) {
+        const moved = prev.pop();
+        const joined = `${moved} ${lines[n - 1]}`;
+        if (ctx.measureText(joined).width <= maxW) { lines[n - 2] = prev.join(' '); lines[n - 1] = joined; }
+      }
+    }
     if (lines.length > maxLines) {
       lines.length = maxLines;
       let last = lines[maxLines - 1];
@@ -857,7 +870,7 @@
 
     // label with its rule
     let y = top + 84;
-    ctx.fillStyle = C.muted; ctx.font = font(30); ctx.fillText(fitText(ctx, q('.sec'), TW), P, y);
+    ctx.fillStyle = C.muted; ctx.font = font(30); ctx.fillText(fitText(ctx, card.dataset.shareLabel || q('.sec'), TW), P, y);
     ctx.fillStyle = C.rule; ctx.fillRect(P, y + 18, TW, 2);
     y += 18;
 
@@ -878,7 +891,8 @@
     // one picture below, centred, filling what's left above the footer
     const foot = H - P;
     const picTop = y + 50, picH = foot - 60 - picTop;
-    if (hasPic && picH > 140) await drawVisual(ctx, main, side, P, picTop, TW, picH);
+    if (card.dataset.shareCaption && picH > 140) await drawShared(ctx, main, card.dataset.shareCaption, P, picTop, TW, picH);
+    else if (hasPic && picH > 140) await drawVisual(ctx, main, side, P, picTop, TW, picH);
 
     // bottom
     ctx.font = font(28); ctx.fillStyle = C.muted;
@@ -888,6 +902,27 @@
     return cv;
   }
 
+  // up to six shared blocks in a row or two, the caption under them
+  async function drawShared(ctx, main, caption, x, y, w, h) {
+    const els = [...main.querySelectorAll('.block:not([data-priv])')].filter((el) => el.querySelector('img')).slice(0, 6);
+    const n = els.length;
+    if (n) {
+      const cols = n <= 3 ? n : 3, rows = Math.ceil(n / cols), g = 22, capH = 52;
+      const s = Math.min((w - g * (cols - 1)) / cols, (h - capH - g * (rows - 1)) / rows);
+      const ox = x + (w - (s * cols + g * (cols - 1))) / 2;
+      const imgs = await Promise.all(els.map((el) => loadImg(el.querySelector('img').src)));
+      imgs.forEach((im, i) => {
+        const cx = ox + (i % cols) * (s + g), cy = y + Math.floor(i / cols) * (s + g);
+        if (!im) { ctx.fillStyle = C.tile; ctx.fillRect(cx, cy, s, s); return; }
+        const k = Math.min(s / im.naturalWidth, s / im.naturalHeight);
+        const dw = im.naturalWidth * k, dh = im.naturalHeight * k;
+        ctx.drawImage(im, cx + (s - dw) / 2, cy + (s - dh) / 2, dw, dh);
+      });
+      y += rows * s + (rows - 1) * g + 40;
+    }
+    ctx.fillStyle = C.muted; ctx.font = font(26); ctx.textAlign = 'center';
+    ctx.fillText(caption, x + w / 2, y); ctx.textAlign = 'left';
+  }
   async function drawVisual(ctx, main, side, x, y, w, h) {
     const bars = main.querySelector('.bars');
     if (bars) {
@@ -987,6 +1022,7 @@
   const shareLink = () => SITE + '/';
   const shareText = () => {
     const card = $('cards').children[idx];
+    if (card.dataset.sharePost) return `${card.dataset.sharePost} My ${YEAR} on Are.na.`;
     const line = shareOf(card.querySelector('.head')) || `${shareOf(card.querySelector('.huge'))} ${shareOf(card.querySelector('.quip'))}`;
     const said = line.trim();
     return `${said}${/[.!?…”"]$/.test(said) ? '' : '.'} My ${YEAR} on Are.na.`;
