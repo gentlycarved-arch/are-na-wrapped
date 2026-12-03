@@ -381,7 +381,7 @@
   function cards(a) {
     const { N, user } = a;
     const out = [];
-    const add = (name, side, main = '') => out.push({ name, side, main });
+    const add = (name, side, main = '', extra = {}) => out.push({ name, side, main, ...extra });
     const ch = (slug) => a.chans[slug] || { slug, title: slug };
     const joined = new Date(user.created);
 
@@ -577,6 +577,11 @@
       ${info([['Date', longDate(last.d)], ['Time', clock(last.d)], ['Into', esc(ch(last.ch).title)]])}`,
       blocks([last], 'solo', false));
 
+    // twin: starts as a placeholder; findTwin() fills it in while you read
+    add('Your twin', `${sec('Your Are.na twin')}<h2 class="head">Looking for your twin…</h2>
+      <p class="quip">Checking who else saved the same things as you. Keep reading, this chapter fills itself in.</p>
+      <p class="lede" id="twin-progress"></p>`, '', { twin: true });
+
     // summary
     const srcTop = src[0]?.[0];
     const mTop = a.makers[0] && a.makers[0][1] >= 3 ? a.makerInfo[a.makers[0][0]] : null;
@@ -606,12 +611,97 @@
     privSlugs = new Set(priv.map((c) => c.slug));
     privTitles = priv.map((c) => c.title).filter(Boolean).sort((x, y) => y.length - x.length);
     list = cards(a);
-    $('cards').innerHTML = list.map((c) => `<section class="card"><div class="side">${c.side}</div><div class="main">${c.main}</div></section>`).join('');
+    $('cards').innerHTML = list.map((c) => `<section class="card"${c.twin ? ' data-twin' : ''}><div class="side">${c.side}</div><div class="main">${c.main}</div></section>`).join('');
     $('progress').innerHTML = list.map(() => '<span></span>').join('');
     $('view').innerHTML = list.map((c, i) => `<li><button type="button" data-go="${i}">${esc(c.name)}</button></li>`).join('');
     $('start').hidden = true;
     $('story').hidden = false;
     show(0);
+    if (a.N) findTwin(a);
+  }
+
+  // ---------- your Are.na twin ----------
+  // The person who, on their own, saved the most of the same blocks you did this year.
+  // For a sample of your blocks we ask Are.na which public channels each one sits in, tally the
+  // channel owners (not you, not whoever uploaded it), then weigh by how many channels each keeps,
+  // so the twin is the person most like you rather than the person who saves the most.
+  let twinRun = 0;
+  async function findTwin(a) {
+    const my = ++twinRun;
+    const key = `arena-wrapped:twin:v1:${a.user.slug}:${YEAR}`;
+    const cached = tryStore(() => JSON.parse(sessionStorage.getItem(key)));
+    if (cached) return renderTwin(a, cached);
+    const all = [...a.blocks.values()].filter((b) => !b.priv);
+    const found = all.filter((b) => b.maker && b.maker.slug !== a.user.slug);
+    const own = all.filter((b) => b.maker?.slug === a.user.slug);
+    const sample = [...spread(found, 100), ...spread(own, 20)];
+    const tally = new Map();
+    let done = 0;
+    for (const b of sample) {
+      if (my !== twinRun) return;
+      try {
+        const r = await api(`/blocks/${b.id}/connections`, { per: 100 });
+        for (const c of r.data || []) {
+          const o = c.owner;
+          if (!o || o.type !== 'User' || o.slug === a.user.slug || o.slug === b.maker?.slug) continue;
+          if (c.visibility !== 'public') continue;
+          const t = tally.get(o.slug) || { user: { slug: o.slug, name: o.name || o.slug, avatar: o.avatar, initials: o.initials }, ids: new Set(), chans: {} };
+          t.ids.add(b.id);
+          const title = (c.title || c.slug || '').trim();
+          t.chans[title] = (t.chans[title] || 0) + 1;
+          tally.set(o.slug, t);
+        }
+      } catch (e) { if (e.status === 401) return; }
+      done++;
+      const p = document.getElementById('twin-progress');
+      if (p) p.textContent = `${done} of ${sample.length} blocks checked.`;
+    }
+    const cands = [...tally.values()].filter((t) => t.ids.size >= 2).sort((x, y) => y.ids.size - x.ids.size).slice(0, 8);
+    for (const t of cands) {
+      if (my !== twinRun) return;
+      try { const u = await api(`/users/${encodeURIComponent(t.user.slug)}`); t.channels = u.counts?.channels || 0; } catch { t.channels = 0; }
+      t.score = t.ids.size / Math.log2(t.channels + 4);
+    }
+    if (my !== twinRun) return;
+    cands.sort((x, y) => y.score - x.score);
+    const result = {
+      checked: sample.length,
+      list: cands.slice(0, 3).map((t) => ({
+        user: t.user, ids: [...t.ids], channels: t.channels,
+        topChan: Object.entries(t.chans).sort((x, y) => y[1] - x[1])[0]?.[0] || '',
+      })),
+    };
+    tryStore(() => sessionStorage.setItem(key, JSON.stringify(result)));
+    renderTwin(a, result);
+  }
+  function renderTwin(a, res) {
+    const el = document.querySelector('[data-twin]');
+    if (!el) return;
+    const t = res.list[0];
+    let side, main = '';
+    if (!t) {
+      side = `${sec('Your Are.na twin')}<h2 class="head">No twin. Not this year.</h2>
+        <p class="quip">Nobody else saved more than one of the same things as you. Your taste is, frankly, unrepeatable.</p>
+        ${info([['Blocks checked', fmt(res.checked)]])}`;
+    } else {
+      const n = t.ids.length;
+      const shared = t.ids.map((id) => a.blocks.get(id)).filter(Boolean);
+      const quip = n >= 10 ? 'You keep arriving at the same things. Neither of you knows.'
+        : n >= 4 ? 'Same eye, different channels. Neither of you knows.'
+        : 'A small overlap, but a telling one.';
+      const rest = res.list.slice(1);
+      const nm = t.user.name.trim();
+      const said = /[.!?]$/.test(nm) ? nm : `${nm}.`;
+      side = `${sec('Your Are.na twin')}<h2 class="head xl" data-share="${esc(`My Are.na twin is ${said}`)}">${esc(said)}</h2>
+        <p class="quip">You both saved the same ${plural(n, 'block')} this year. ${quip}</p>
+        ${t.topChan ? `<p class="quip">They keep them in ${esc(t.topChan)}.</p>` : ''}
+        ${rest.length ? `<p class="sec" style="margin-top:18px">Also close</p><ul class="people">${rest.map((x) => `<li>${avatar(x.user)}<b>${esc(x.user.name)}</b><span>${fmt(x.ids.length)} shared</span></li>`).join('')}</ul>` : ''}
+        ${info([['Shared blocks', fmt(n)], ['Their channels', fmt(t.channels)], ['Blocks checked', `${fmt(res.checked)} of ${fmt(a.blocks.size)}`]])}
+        <div class="links"><a class="btn" href="https://www.are.na/${esc(t.user.slug)}" target="_blank" rel="noopener">See their Are.na</a></div>`;
+      main = shared.length ? blocks(spread(shared, 9)) : '';
+    }
+    el.querySelector('.side').innerHTML = side;
+    el.querySelector('.main').innerHTML = main;
   }
   $('next').onclick = () => show(idx + 1);
   $('prev').onclick = () => show(idx - 1);
@@ -639,6 +729,7 @@
     if (e.target.closest('[data-other]')) { signOut(); reset(); }
   });
   function reset(clear) {
+    twinRun++;
     $('story').hidden = true;
     $('start').hidden = false;
     $('loading').hidden = true;
@@ -922,6 +1013,7 @@
   let runId = 0;
   async function run(slug) {
     const myRun = ++runId;
+    twinRun++;
     $('story').hidden = true;
     $('start').hidden = false;
     authed = !!(token && me && me.slug === slug);
