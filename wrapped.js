@@ -418,7 +418,7 @@
       : N < 1200 ? `That's one every ${everyTxt}, sleep included.`
       : `One every ${everyTxt}. Are.na should be paying you rent.`;
     add('Blocks', `${sec('Blocks connected')}<h2 class="head xl">${plural(N, 'block')} connected.</h2><p class="quip">${totalQuip}</p>
-      ${info([['Different blocks', fmt(a.blocks.size)], ['Channels', fmt(a.channelsRank.length)], ['Days you showed up', `${a.byDay.size} of ${a.daysSoFar}`], ['One every', everyTxt]])}`,
+      ${info([['Different blocks', fmt(a.blocks.size)], ['Channels', fmt(a.channelsRank.length)], ['Days you connected a block', `${a.byDay.size} of ${a.daysSoFar}`], ['One every', everyTxt]])}`,
       `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 24).map((s) => `<div${privSlugs.has(s.ch) ? ' data-priv' : ''}><img crossorigin="anonymous" src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
 
     // first
@@ -494,7 +494,7 @@
     add('Every day', `${sec('Every day of it')}<h2 class="head xl">${a.best.len === 1 ? 'One day at a time.' : `${a.best.len} days in a row.`}</h2>
       <p class="quip">${a.best.len === 1 ? 'Never two in a row. Admirable restraint.' : `${longDate(a.best.from)} to ${longDate(a.best.to)}. ${a.best.len >= 14 ? 'That\'s a habit. Some would say a lifestyle.' : 'A good run.'}`}</p>
       <p class="quip">${gapTxt}</p>
-      ${info([['Longest streak', `${a.best.len} ${a.best.len === 1 ? 'day' : 'days'}`], ['Longest silence', plural(a.gap.len, 'day')], ['Days you showed up', fmt(a.byDay.size)]])}`,
+      ${info([['Longest streak', `${a.best.len} ${a.best.len === 1 ? 'day' : 'days'}`], ['Longest silence', plural(a.gap.len, 'day')], ['Days you connected a block', fmt(a.byDay.size)]])}`,
       calendar(a));
 
     // channels
