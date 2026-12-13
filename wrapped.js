@@ -654,7 +654,7 @@
     const mTop = a.makers[0] && a.makers[0][1] >= 3 ? a.makerInfo[a.makers[0][0]] : null;
     add('Your year', `${sec(`${esc(user.name || user.slug)} · ${YEAR}`)}<h2 class="head xl">${plural(N, 'block')} in ${YEAR}.</h2>${line(dayKey(first.d) !== dayKey(last.d) && `From ${ends(first)} on ${longDate(first.d)} to ${ends(last)} on ${longDate(last.d)}.`)}
       ${info([['Top channel', esc(ch(topSlug).title)], ['Busiest month', MONTHS[top]], ['Biggest day', `${longDate(bigD)}, ${fmt(n)}`], ['Your hour', hourName(peak)], ['Longest streak', plural(a.best.len, 'day')], srcTop && ['Top source', esc(srcTop)], mTop && ['Most connected from', esc(mTop.name || mTop.slug)]])}
-      <div class="links"><a class="btn go" href="https://www.are.na/${esc(user.slug)}" target="_blank" rel="noopener" style="text-decoration:none">Open your Are.na</a><button class="btn" type="button" data-share>Share this</button><button class="btn" type="button" data-restart>See it again</button><button class="btn" type="button" data-other>Sign out</button></div>`,
+      <div class="links"><a class="btn go" href="https://www.are.na/${esc(user.slug)}" target="_blank" rel="noopener" style="text-decoration:none">Open your Are.na</a><button class="btn" type="button" data-share>Share this</button></div>`,
       `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 16).map((s) => `<div${privSlugs.has(s.ch) ? ' data-priv' : ''}><img crossorigin="anonymous" src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
     return out;
   }
@@ -1007,9 +1007,7 @@
     touch = null;
   });
   $('cards').addEventListener('click', (e) => {
-    if (e.target.closest('[data-restart]')) show(0);
-    if (e.target.closest('[data-share]')) openShare();
-    if (e.target.closest('[data-other]')) { signOut(); reset(); }
+    if (e.target.closest('button[data-share]')) openShare();
   });
   function reset(clear) {
     twinRun++; colourRun++;
