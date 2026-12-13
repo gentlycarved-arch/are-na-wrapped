@@ -243,3 +243,16 @@ a.btn { text-decoration: none; display: inline-block; }
 .pal-row div { flex-wrap: nowrap; }
 .pal-row i { width: 18px; height: 18px; flex: none; }
 @media (min-width: 900px) { .pal-row i { width: 26px; height: 26px; } }
+
+/* people's names link to their Are.na account */
+a.user { color: inherit; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.head a.user { text-decoration-thickness: 2px; text-underline-offset: 0.14em; }
+.people a.user { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; text-decoration: none; }
+.people a.user b { flex: 0 1 auto; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+/* a channel card: its title's link covers the card, the owner's name sits above it */
+.chan { position: relative; }
+.chan a.t { color: inherit; text-decoration: none; }
+.chan a.t::after { content: ''; position: absolute; inset: 0; }
+.chan a.t:focus-visible { outline: none; }
+.chan a.t:focus-visible::after { outline: 2px solid currentColor; outline-offset: 2px; }
+.chan a.user { position: relative; z-index: 1; }

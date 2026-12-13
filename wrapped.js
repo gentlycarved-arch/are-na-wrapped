@@ -220,7 +220,7 @@
     $('load-fill').style.width = '100%';
     return {
       user: { slug: user.slug, name: user.name, avatar: user.avatar, initials: user.initials, created: user.created_at, id: user.id },
-      channels: channels.map((c) => ({ slug: c.slug, title: (c.title || c.slug).trim(), created: c.created_at, owner: c.owner?.slug, ownerName: c.owner?.name || c.owner?.slug, visibility: c.visibility })),
+      channels: channels.map((c) => ({ slug: c.slug, title: (c.title || c.slug).trim(), created: c.created_at, owner: c.owner?.slug, ownerName: c.owner?.name || c.owner?.slug, ownerType: c.owner?.type, visibility: c.visibility })),
       saves,
       fetched: new Date().toISOString(),
     };
@@ -349,10 +349,16 @@
   const sec = (t) => `<p class="sec">${t}</p>`;
   function chanCard(c, n, note) {
     const pub = c.visibility === 'public';
-    return `<a class="chan${pub ? ' pub' : ''}${c.visibility === 'private' ? ' priv' : ''}" href="https://www.are.na/${esc(c.owner || '')}/${esc(c.slug)}" target="_blank" rel="noopener">
-      <span class="t">${esc(c.title)}</span>
-      <span class="m"><b>by ${esc(c.ownerName || c.owner || '')}</b>${fmt(n)} ${n === 1 ? 'block' : 'blocks'} ${note}</span></a>`;
+    // the title's link covers the whole card; someone else's name on it goes to their account
+    const by = c.ownerType === 'User' && c.owner !== who?.slug ? userLink({ slug: c.owner, name: c.ownerName }) : esc(c.ownerName || c.owner || '');
+    return `<div class="chan${pub ? ' pub' : ''}${c.visibility === 'private' ? ' priv' : ''}">
+      <a class="t" href="https://www.are.na/${esc(c.owner || '')}/${esc(c.slug)}" target="_blank" rel="noopener">${esc(c.title)}</a>
+      <span class="m"><b>by ${by}</b>${fmt(n)} ${n === 1 ? 'block' : 'blocks'} ${note}</span></div>`;
   }
+  // anyone named links to their Are.na account
+  const userUrl = (u) => `https://www.are.na/${encodeURIComponent(u.slug)}`;
+  const userLink = (u) => `<a class="user" href="${userUrl(u)}" target="_blank" rel="noopener">${esc((u.name || u.slug).trim())}</a>`;
+  const person = (u, note) => `<li><a class="user" href="${userUrl(u)}" target="_blank" rel="noopener">${avatar(u)}<b>${esc(u.name || u.slug)}</b></a><span>${note}</span></li>`;
   const avatar = (m) => `<span class="av">${m.avatar ? `<img src="${esc(m.avatar)}" alt="">` : esc(m.initials || m.slug[0])}</span>`;
   const spread = (list, k) => { if (list.length <= k) return list; const step = list.length / k; return Array.from({ length: k }, (_, i) => list[Math.floor(i * step)]); };
   const aBlock = (b) => { const t = { Image: 'image', Link: 'link', Text: 'text', Attachment: 'file', Embed: 'video' }[b.type] || 'block'; return `${/^[aeiou]/.test(t) ? 'An' : 'A'} ${t} block`; };
@@ -582,8 +588,8 @@
       const mWhen = mDays === 1 ? `on one day, ${longDate(fromThem[0].d)}` : `on ${mDays} different days, starting ${longDate(fromThem[0].d)}`;
       const mName = (m.name || mSlug).trim();
       const mHidden = fromThem.every((s) => s.priv); // only in private channels: no name on a share
-      add('People', `${sec('Whose eye you trusted')}<h2 class="head"${a.saves.some((s) => s.maker?.slug === mSlug && !s.priv) ? '' : ` data-share="${plural(mN, 'block')} from one person."`}>${plural(mN, 'block')} from ${esc(m.name || mSlug)}.</h2>${line(`You connected ${esc(mName)}${/s$/i.test(mName) ? '\'' : '\'s'} blocks ${mWhen}.`, mHidden ? `Connected ${mWhen}.` : null)}${line(ownLine)}
-        <p class="sec" style="margin-top:18px">Most connected from</p><ul class="people">${a.makers.slice(0, 5).map(([s, v]) => `<li>${avatar(a.makerInfo[s])}<b>${esc(a.makerInfo[s].name || s)}</b><span>${fmt(v)}</span></li>`).join('')}</ul>`,
+      add('People', `${sec('Whose eye you trusted')}<h2 class="head"${a.saves.some((s) => s.maker?.slug === mSlug && !s.priv) ? '' : ` data-share="${plural(mN, 'block')} from one person."`}>${plural(mN, 'block')} from ${userLink(m)}.</h2>${line(`You connected ${userLink(m)}${/s$/i.test(mName) ? '\'' : '\'s'} blocks ${mWhen}.`, mHidden ? `Connected ${mWhen}.` : null)}${line(ownLine)}
+        <p class="sec" style="margin-top:18px">Most connected from</p><ul class="people">${a.makers.slice(0, 5).map(([s, v]) => person(a.makerInfo[s], fmt(v))).join('')}</ul>`,
         theirs.length ? blocks(spread(theirs, 9)) : '');
     } else {
       add('People', `${sec('Whose blocks')}<h2 class="head">${ownP}% you added yourself.</h2>${line(ownLine)}
@@ -653,7 +659,7 @@
     const ends = (s) => { const t = !s.priv && shown(s.title, 50); return t ? `“${esc(t)}”` : `${lowerFirst(aBlock(s))} in ${T(s.ch)}`; };
     const mTop = a.makers[0] && a.makers[0][1] >= 3 ? a.makerInfo[a.makers[0][0]] : null;
     add('Your year', `${sec(`${esc(user.name || user.slug)} · ${YEAR}`)}<h2 class="head xl">${plural(N, 'block')} in ${YEAR}.</h2>${line(dayKey(first.d) !== dayKey(last.d) && `From ${ends(first)} on ${longDate(first.d)} to ${ends(last)} on ${longDate(last.d)}.`)}
-      ${info([['Top channel', esc(ch(topSlug).title)], ['Busiest month', MONTHS[top]], ['Biggest day', `${longDate(bigD)}, ${fmt(n)}`], ['Your hour', hourName(peak)], ['Longest streak', plural(a.best.len, 'day')], srcTop && ['Top source', esc(srcTop)], mTop && ['Most connected from', esc(mTop.name || mTop.slug)]])}
+      ${info([['Top channel', esc(ch(topSlug).title)], ['Busiest month', MONTHS[top]], ['Biggest day', `${longDate(bigD)}, ${fmt(n)}`], ['Your hour', hourName(peak)], ['Longest streak', plural(a.best.len, 'day')], srcTop && ['Top source', esc(srcTop)], mTop && ['Most connected from', userLink(mTop)]])}
       <div class="links"><a class="btn go" href="https://www.are.na/${esc(user.slug)}" target="_blank" rel="noopener" style="text-decoration:none">Open your Are.na</a><button class="btn" type="button" data-share>Share this</button></div>`,
       `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 16).map((s) => `<div${privSlugs.has(s.ch) ? ' data-priv' : ''}><img crossorigin="anonymous" src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
     return out;
@@ -881,8 +887,8 @@
       // time left from the pace so far
       const mins = Math.ceil(((Date.now() - started) / done) * (sample.length - done) / 60000);
       const lead = leaders()[0];
-      p.textContent = `${fmt(done)} of ${fmt(sample.length)} blocks checked${mins > 1 ? `, about ${mins} minutes left` : ''}.`
-        + (lead && lead.ids.size >= 2 ? ` In the lead so far: ${lead.user.name}, ${lead.ids.size} shared.` : '');
+      p.innerHTML = `${fmt(done)} of ${fmt(sample.length)} blocks checked${mins > 1 ? `, about ${mins} minutes left` : ''}.`
+        + (lead && lead.ids.size >= 2 ? ` In the lead so far: ${userLink(lead.user)}, ${lead.ids.size} shared.` : '');
     }
     async function worker() {
       while (!stop && next < sample.length) {
@@ -944,9 +950,9 @@
     } else {
       const most = res.mostSaved.map(([id, n]) => ({ b: a.blocks.get(id), n })).filter((x) => x.b);
       side = `${sec('Who saved you')}<h2 class="head xl">${plural(res.saverCount, 'person', 'people')} saved your blocks.</h2>
-        <p class="quip">${esc(top.user.name)} took ${plural(top.ids.length, 'block')} of yours${top.topChan ? `, into ${esc(top.topChan)}` : ''}.</p>
+        <p class="quip">${userLink(top.user)} took ${plural(top.ids.length, 'block')} of yours${top.topChan ? `, into ${esc(top.topChan)}` : ''}.</p>
         ${most[0] && most[0].n > 1 ? `<p class="quip">Your most saved went into ${plural(most[0].n, 'other channel')}.</p>` : ''}
-        <p class="sec" style="margin-top:18px">Saved the most</p><ul class="people">${res.savedBy.map((x) => `<li>${avatar(x.user)}<b>${esc(x.user.name)}</b><span>${fmt(x.ids.length)}</span></li>`).join('')}</ul>
+        <p class="sec" style="margin-top:18px">Saved the most</p><ul class="people">${res.savedBy.map((x) => person(x.user, fmt(x.ids.length))).join('')}</ul>
         ${info([['Your uploads checked', fmt(res.ownChecked)], ['Saved by', plural(res.saverCount, 'person', 'people')]])}`;
       main = blocks(most.map((x) => x.b));
     }
@@ -973,9 +979,9 @@
       el.dataset.shareLabel = 'Are.na twin';
       el.dataset.sharePost = `My Are.na twin is ${said}`;
       el.dataset.shareCaption = `${plural(n, 'block')} we both saved`;
-      side = `${sec('Your Are.na twin')}<h2 class="head one" data-share="${esc(`My Are.na twin is ${said}`)}">Your Are.na twin is ${esc(said)}</h2>
+      side = `${sec('Your Are.na twin')}<h2 class="head one" data-share="${esc(`My Are.na twin is ${said}`)}">Your Are.na twin is ${userLink(t.user)}${said === nm ? '' : '.'}</h2>
         <p class="quip" data-share="${esc(`We both saved the same ${plural(n, 'block')}.${theirs}`)}">You both saved the same ${plural(n, 'block')}.${esc(theirs)}</p>
-        ${rest.length ? `<p class="sec" style="margin-top:18px">Also close</p><ul class="people">${rest.map((x) => `<li>${avatar(x.user)}<b>${esc(x.user.name)}</b><span>${fmt(x.ids.length)} shared</span></li>`).join('')}</ul>` : ''}
+        ${rest.length ? `<p class="sec" style="margin-top:18px">Also close</p><ul class="people">${rest.map((x) => person(x.user, `${fmt(x.ids.length)} shared`)).join('')}</ul>` : ''}
         ${info([['Shared blocks', fmt(n)], ['Their channels', fmt(t.channels)], ['Blocks checked', `${fmt(res.checked)} of ${fmt(a.blocks.size)}`]])}
         <div class="links"><a class="btn" href="https://www.are.na/${esc(t.user.slug)}" target="_blank" rel="noopener">See their Are.na</a></div>`;
       main = shared.length ? blocks(spread(shared, 9)) : '';
