@@ -253,19 +253,6 @@
     if (/spotify|scdn\.co/.test(host)) return 'Spotify';
     return host;
   }
-  const SOURCE_QUIP = {
-    Instagram: (n) => `${fmt(n)} came from Instagram. It feeds you, you feed Are.na. The circle of life.`,
-    Pinterest: (n) => `${fmt(n)} from Pinterest. We won't tell anyone.`,
-    X: (n) => `${fmt(n)} rescued from X before they scrolled away forever.`,
-    Tumblr: (n) => `${fmt(n)} from Tumblr. 2012 never really ended, did it.`,
-    Google: (n) => `${fmt(n)} straight off Google. Image search is research.`,
-    YouTube: (n) => `${fmt(n)} from YouTube. Watch later, connect now.`,
-    'Are.na itself': (n) => `${fmt(n)} came from inside the house.`,
-    Cosmos: (n) => `${fmt(n)} from Cosmos. Seeing other platforms, are we.`,
-    Wikipedia: (n) => `${fmt(n)} from Wikipedia. A scholar.`,
-    Reddit: (n) => `${fmt(n)} from Reddit. Someone had to.`,
-  };
-
   // ---------- the year, worked out ----------
   // titles that are really filenames or image ids say nothing, so don't show them
   const fileish = (t) => !t || /\.(jpe?g|png|gif|webp|heic|avif|tiff?)\b|\?format=|^[\w.-]{14,}$|^(img|dsc|image|screen ?shot)[\s_-]?\d/i.test(t.trim()) || !/\s/.test(t.trim()) && /\d/.test(t);
@@ -313,7 +300,8 @@
     // a silence is a stretch of days with nothing: before the first, between, and since the last
     const silences = [];
     if (idxs.length) {
-      if (idxs[0] > 0) silences.push({ from: 0, to: idxs[0] - 1, edge: 'start' });
+      const from = joined.getFullYear() === YEAR ? Math.max(0, dayIndex(joined)) : 0; // not counted before they joined
+      if (idxs[0] > from) silences.push({ from, to: idxs[0] - 1, edge: 'start' });
       idxs.forEach((d, i) => { if (i && d - idxs[i - 1] > 1) silences.push({ from: idxs[i - 1] + 1, to: d - 1 }); });
       if (lastIdx > idxs[idxs.length - 1]) silences.push({ from: idxs[idxs.length - 1] + 1, to: lastIdx, edge: monthDone ? 'end' : 'now' });
     }
@@ -397,15 +385,23 @@
     const add = (name, side, main = '', extra = {}) => out.push({ name, side, main, ...extra });
     const ch = (slug) => a.chans[slug] || { slug, title: slug };
     const joined = new Date(user.created);
+    // Every line under a headline is a second fact from the person's own year. With no fact to give, there's no line.
+    const T = (slug) => esc(ch(slug).title);
+    const line = (t, share) => (t ? `<p class="quip"${share != null ? ` data-share="${share}"` : ''}>${t}</p>` : '');
+    const topChan = (l) => { const m = new Map(); l.forEach((s) => m.set(s.ch, (m.get(s.ch) || 0) + 1)); const [slug, n] = [...m].sort((x, y) => y[1] - x[1])[0]; return { slug, n, of: m.size }; };
+    const ord = (n) => `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th'}`;
+    const lowerFirst = (t) => t[0].toLowerCase() + t.slice(1);
+    // "All of them went into X." or "12 went into X."
+    const wentInto = (l) => { const t = topChan(l); return l.length === 1 ? `It went into ${T(t.slug)}.` : t.of === 1 ? `All of them went into ${T(t.slug)}.` : `${fmt(t.n)} went into ${T(t.slug)}.`; };
 
     if (!N) {
       const before = joined.getFullYear() > YEAR;
       add('Hm', `${sec(`${YEAR} on Are.na`)}<h2 class="head">${before ? `You weren't on Are.na yet in ${YEAR}.` : `Not a single ${authed ? '' : 'public '}block in ${YEAR}.`}</h2>
-        <p class="quip">${before ? `You joined in ${MONTHS[joined.getMonth()]} ${joined.getFullYear()}. Pick a later year up top.` : authed ? 'A very offline year. Good for you, honestly.' : 'Either it\'s all in private channels, or you had a very offline year. Both are fine. One is suspicious.'}</p>`);
+        <p class="quip">${before ? `You joined in ${MONTHS[joined.getMonth()]} ${joined.getFullYear()}. Pick a later year up top.` : authed ? 'Nothing in any channel you\'re in, private ones included. Pick another year up top.' : 'Private channels aren\'t counted here. Pick another year up top.'}</p>`);
       return out;
     }
-    add('Hello', `${sec(`${YEAR} on Are.na`)}<h2 class="head">${esc(firstName(user))}, you spent ${YEAR} connecting things.</h2>
-      <p class="quip">We went through every ${authed ? 'channel you touched, private ones too,' : 'public channel you touched'} and counted. Some of this will be flattering.</p>
+    add('Hello', `${sec(`${YEAR} on Are.na`)}<h2 class="head">${esc(firstName(user))}, you connected ${plural(N, 'block')} to ${plural(a.channelsRank.length, 'channel')} in ${YEAR}.</h2>
+      <p class="quip">${authed ? 'Counted from every channel you\'re in, private ones included.' : 'Counted from every channel you\'re in that isn\'t private.'}</p>
       ${info([['Joined', `${MONTHS[joined.getMonth()]} ${joined.getFullYear()}`], ['Channels you\'re in', fmt(a.allChannels)], ['Touched this year', fmt(a.channelsRank.length)]], 'Info')}`,
       blocks(spread(a.saves.filter((s) => s.img), 9)));
 
@@ -413,24 +409,21 @@
     // total
     const every = a.hoursSoFar / N;
     const everyTxt = every < 1 ? plural(Math.max(1, Math.round(every * 60)), 'minute') : every < 48 ? plural(Math.round(every * 10) / 10, 'hour') : plural(Math.round(every / 24), 'day');
-    const totalQuip = N < 60 ? 'Selective. Every one of these had to earn its place.'
-      : N < 300 ? `About one every ${everyTxt}. A hobby, not a problem.`
-      : N < 1200 ? `That's one every ${everyTxt}, sleep included.`
-      : `One every ${everyTxt}. Are.na should be paying you rent.`;
-    add('Blocks', `${sec('Blocks connected')}<h2 class="head xl">${plural(N, 'block')} connected.</h2><p class="quip">${totalQuip}</p>
+    const perDay = [...a.byDay.values()].map((l) => l.length).sort((x, y) => y - x);
+    const totalQuip = perDay.length >= 20 ? `Your ten busiest days account for ${fmt(perDay.slice(0, 10).reduce((x, y) => x + y, 0))} of them.`
+      : perDay.length >= 3 ? `Your busiest day accounts for ${fmt(perDay[0])} of them.` : '';
+    add('Blocks', `${sec('Blocks connected')}<h2 class="head xl">${plural(N, 'block')} connected.</h2>${line(totalQuip)}
       ${info([['Different blocks', fmt(a.blocks.size)], ['Channels', fmt(a.channelsRank.length)], ['Days you connected a block', `${a.byDay.size} of ${a.daysSoFar}`], ['One every', everyTxt]])}`,
       `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 24).map((s) => `<div${privSlugs.has(s.ch) ? ' data-priv' : ''}><img crossorigin="anonymous" src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
 
     // first
     const first = a.saves[0];
-    const dayN = dayIndex(first.d) + 1;
-    const joinedFirst = a.joinedThisYear && dayIndex(new Date(user.created)) >= dayN - 7;
-    const firstQuip = dayN === 1 && first.d.getHours() < 6 ? `At ${clock(first.d)} on New Year's. Before the fireworks smoke cleared.`
-      : dayN === 1 ? `${clock(first.d)} on New Year's Day. You didn't even let the year load.`
-      : joinedFirst ? 'Your first year on Are.na. This is where it all started.'
-      : dayN <= 7 ? `Day ${dayN}. Barely a pause.`
-      : `It took you ${dayN - 1} days to connect anything. Fashionably late.`;
-    add('The first one', `${sec('The first one')}<h2 class="head"${first.priv ? ` data-share="${aBlock(first)}"` : ''}>${esc(shown(first.title) || aBlock(first))}</h2><p class="quip">${firstQuip}</p>
+    const second = a.saves[1];
+    const wait = second && Math.round((second.d - first.d) / 6e4);
+    const later = !second ? '' : wait < 1 ? ' The second came in the same minute.'
+      : ` The second came ${wait < 120 ? plural(wait, 'minute') : wait < 2880 ? plural(Math.round(wait / 60), 'hour') : plural(dayIndex(second.d) - dayIndex(first.d), 'day')} later.`;
+    const firstQuip = `${longDate(first.d)}, ${clock(first.d)}.${later}`;
+    add('The first one', `${sec('The first one')}<h2 class="head"${first.priv ? ` data-share="${aBlock(first)}"` : ''}>${esc(shown(first.title) || aBlock(first))}</h2>${line(firstQuip)}
       ${info([['Date', longDate(first.d)], ['Time', clock(first.d)], ['Into', esc(ch(first.ch).title)], first.host && ['From', esc(sourceName(first.host))]])}`,
       blocks([first], 'solo', false));
 
@@ -442,9 +435,14 @@
     let low = a.firstMonth;
     for (let m = a.firstMonth; m <= lastFull; m++) if (a.months[m] < a.months[low]) low = m;
     const compare = span.length >= 2 && avg > 0;
-    const lowQuip = a.months[low] === 0 ? `${MONTHS[low]}: nothing. Not one block. We respect the silence.` : `${MONTHS[low]}: just ${a.months[low]}. Hopefully you were outside.`;
-    add('Months', `${sec('Month by month')}<h2 class="head">${compare ? `${MONTHS[top]} was a lot.` : `${MONTHS[top]}, so far.`}</h2>
-      <p class="quip">${compare ? `${plural(a.months[top], 'block')}, ${Math.round((a.months[top] / avg) * 10) / 10}× your usual month. ${low !== top ? lowQuip : ''}` : `${plural(a.months[top], 'block')} and counting. Too early to call it a pattern.`}</p>
+    const inTop = a.saves.filter((s) => s.d.getMonth() === top);
+    // a channel they opened that month, if it took a real share of it
+    const openedThen = a.newChannels.filter((c) => new Date(c.created).getMonth() === top)
+      .map((c) => ({ c, n: inTop.filter((s) => s.ch === c.slug).length })).sort((x, y) => y.n - x.n)[0];
+    const monthQuip = openedThen && openedThen.n >= 3 && openedThen.n >= inTop.length / 10 ? `${openedThen.n === inTop.length ? 'All of them' : fmt(openedThen.n)} went into ${esc(openedThen.c.title)}, which you opened on the ${ord(new Date(openedThen.c.created).getDate())}.` : wentInto(inTop);
+    const stillGoing = !a.monthDone && top === a.lastMonth;
+    add('Months', `${sec('Month by month')}<h2 class="head">${plural(a.months[top], 'block')} in ${MONTHS[top]}${stillGoing ? ' so far' : ''}.</h2>
+      ${line(monthQuip)}
       ${info([['Busiest', `${MONTHS[top]}, ${fmt(a.months[top])}`], compare && low !== top && ['Quietest', `${MONTHS[low]}, ${fmt(a.months[low])}`], compare && ['Usual month', `about ${Math.round(avg)}`]])}`,
       barChart(a.months, top, MONTHS.map((m) => m.slice(0, 3))));
 
@@ -452,12 +450,13 @@
     const [bigKey, bigList] = [...a.byDay].sort((x, y) => y[1].length - x[1].length)[0];
     const bigD = fromKey(bigKey);
     const n = bigList.length;
-    const bigQuip = n >= 40 ? 'Were you okay?' : n >= 20 ? 'Somebody found a rabbit hole and moved in.' : n >= 8 ? 'A big day, by your standards.' : 'Your biggest day. Restraint is a style.';
     const firstT = bigList[0].d, lastT = bigList[bigList.length - 1].d;
-    const mins = Math.round((lastT - firstT) / 6e4);
-    const fast = n > 4 && mins <= 120;
+    const bigOpened = a.newChannels.map((c) => ({ c, at: new Date(c.created), n: bigList.filter((s) => s.ch === c.slug).length }))
+      .filter((x) => x.n && dayKey(x.at) === bigKey && x.at - firstT <= 6e4).sort((x, y) => y.n - x.n)[0];
+    const bigQuip = n > 1 && bigOpened && clock(bigOpened.at) !== clock(lastT) ? `You opened ${esc(bigOpened.c.title)} at ${clock(bigOpened.at)} and connected ${plural(n, 'block')} by ${clock(lastT)}.`
+      : `${n === 1 || clock(firstT) === clock(lastT) ? `At ${clock(firstT)}.` : `From ${clock(firstT)} to ${clock(lastT)}.`} ${wentInto(bigList)}`;
     add('Biggest day', `${sec(`Your biggest day`)}<h2 class="head">${DAYS[bigD.getDay()]}, ${longDate(bigD)}. ${plural(n, 'block')} in one day.</h2>
-      <p class="quip">${bigQuip}${fast ? ` All of it in ${plural(mins, 'minute')}${firstT.getHours() < 5 ? ', on a school night' : ''}.` : ''}</p>
+      ${line(bigQuip)}
       ${info([['First', clock(firstT)], ['Last', clock(lastT)], ['Blocks', fmt(n)], ['Mostly into', esc(ch([...bigList.reduce((m, s) => m.set(s.ch, (m.get(s.ch) || 0) + 1), new Map())].sort((x, y) => y[1] - x[1])[0][0]).title)]])}`,
       blocks(spread(bigList, 12)));
 
@@ -466,95 +465,128 @@
     const night = a.hours.slice(0, 5).reduce((x, y) => x + y, 0);
     const nightP = pct(night, N);
     const early = pct(a.hours.slice(5, 9).reduce((x, y) => x + y, 0), N);
-    const hourQuip = nightP >= 25 ? `${nightP}% of it happened between midnight and 5am. The best references are the ones that keep you up.`
-      : peak >= 5 && peak < 9 ? 'Saving before most people have opened their eyes. Unwell, in a good way.'
-      : peak >= 9 && peak < 17 ? 'Mostly during working hours. Your employer would like a word.'
-      : peak >= 17 ? 'Evenings are for collecting. Dinner can wait.'
-      : 'Late night, every night. Are.na is your nightcap.';
-    add('Hours', `${sec('What time it was')}<h2 class="head">Your hour was ${hourName(peak)}.</h2><p class="quip">${hourQuip}</p>
+    // the quiet end of the day: the longest run of empty hours, or else the quietest three
+    const at = (h) => a.hours[h % 24];
+    let quiet = { len: 0 };
+    for (let h = 0; h < 24; h++) { let k = 0; while (k < 24 && !at(h + k)) k++; if (k > quiet.len) quiet = { h, len: k, sum: 0 }; }
+    if (!quiet.len) for (let h = 0; h < 24; h++) { const sum = at(h) + at(h + 1) + at(h + 2); if (!quiet.len || sum < quiet.sum) quiet = { h, len: 3, sum }; }
+    const hourQuip = `${plural(a.hours[peak], 'block')} between ${hourName(peak)} and ${hourName((peak + 1) % 24)}.${N >= 20 ? ` Between ${hourName(quiet.h)} and ${hourName((quiet.h + quiet.len) % 24)}: ${quiet.sum ? fmt(quiet.sum) : 'none'}, all year.` : ''}`;
+    add('Hours', `${sec('What time it was')}<h2 class="head">Your hour was ${hourName(peak)}.</h2>${line(hourQuip)}
       ${info([['In the ' + hourName(peak) + ' hour', fmt(a.hours[peak])], ['Midnight to 5am', `${nightP}%`], ['5am to 9am', `${early}%`]])}`,
       barChart(a.hours, peak, ['12am', '6am', 'noon', '6pm', '11pm'], true));
 
     // weekdays
     const wTop = a.weekdays.indexOf(Math.max(...a.weekdays));
     const wLow = a.weekdays.indexOf(Math.min(...a.weekdays));
-    const weekendLow = wLow === 0 || wLow === 6;
-    add('Weekdays', `${sec('Day of the week')}<h2 class="head">${DAYS[wTop]}s are for Are.na.</h2>
-      <p class="quip">${plural(a.weekdays[wTop], 'block')} on ${DAYS[wTop]}s, ${fmt(a.weekdays[wLow])} on ${DAYS[wLow]}s. ${weekendLow ? 'Weekends are for living, apparently.' : `${DAYS[wLow]} is your day off. Nobody knows why.`}</p>
+    // how many of each weekday there were to connect on
+    const fromDay = a.joinedThisYear ? Math.max(0, dayIndex(joined)) : 0;
+    const ofDay = Array(7).fill(0);
+    for (let i = fromDay; i < a.daysSoFar; i++) ofDay[new Date(YEAR, 0, 1 + i).getDay()]++;
+    const rate = (d) => Math.round(a.weekdays[d] / Math.max(1, ofDay[d]));
+    const weekQuip = a.weekdays[wTop] === a.weekdays[wLow] ? ''
+      : ofDay[wTop] >= 4 && rate(wTop) >= 2 && rate(wLow) < rate(wTop)
+        ? `About ${rate(wTop)} every ${DAYS[wTop]}. ${rate(wLow) >= 1 ? `About ${rate(wLow)} every ${DAYS[wLow]}.` : `On ${DAYS[wLow]}s, ${a.weekdays[wLow] ? fmt(a.weekdays[wLow]) : 'none'} all year.`}`
+        : a.weekdays.filter((v) => v === a.weekdays[wLow]).length > 1 ? '' // a tie for fewest
+        : `${DAYS[wLow]}s got the fewest: ${a.weekdays[wLow] ? fmt(a.weekdays[wLow]) : 'none'}.`;
+    add('Weekdays', `${sec('Day of the week')}<h2 class="head">${plural(a.weekdays[wTop], 'block')} on ${DAYS[wTop]}s.</h2>
+      ${line(weekQuip)}
       ${info(DAYS.map((d, i) => [d, fmt(a.weekdays[i])]))}`,
       barChart(a.weekdays, wTop, DAYS.map((d) => d.slice(0, 3))));
 
     // calendar and streaks
     const g = a.gap;
-    const gapTxt = g.len < 5 ? 'And you never went more than a few days without it.'
-      : g.edge === 'start' ? `Then again, nothing at all until ${longDate(new Date(g.toD.getFullYear(), g.toD.getMonth(), g.toD.getDate() + 1))}. ${plural(g.len, 'day')} of warming up.`
-      : g.edge === 'now' ? `Nothing since ${longDate(g.fromD)}, though. ${plural(g.len, 'day')} and counting. We miss you.`
-      : g.edge === 'end' ? `Then nothing after ${longDate(new Date(g.fromD.getFullYear(), g.fromD.getMonth(), g.fromD.getDate() - 1))}. You saw the year out quietly.`
-      : `Your longest silence was ${longDate(g.fromD)} to ${longDate(g.toD)}, ${plural(g.len, 'day')} of nothing. We hope it was a good trip.`;
-    add('Every day', `${sec('Every day of it')}<h2 class="head xl">${a.best.len === 1 ? 'One day at a time.' : `${a.best.len} days in a row.`}</h2>
-      <p class="quip">${a.best.len === 1 ? 'Never two in a row. Admirable restraint.' : `${longDate(a.best.from)} to ${longDate(a.best.to)}. ${a.best.len >= 14 ? 'That\'s a habit. Some would say a lifestyle.' : 'A good run.'}`}</p>
-      <p class="quip">${gapTxt}</p>
+    const dayAfter = (d, k) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + k);
+    let gapTxt;
+    if (!g.len) gapTxt = 'You connected something every single day.';
+    else if (g.edge === 'start') gapTxt = `Nothing until ${longDate(dayAfter(g.toD, 1))}.`;
+    else if (g.edge === 'now') gapTxt = `Nothing since ${longDate(dayAfter(g.fromD, -1))}.`;
+    else if (g.edge === 'end') gapTxt = `Nothing after ${longDate(dayAfter(g.fromD, -1))}.`;
+    else {
+      const back = a.byDay.get(dayKey(dayAfter(g.toD, 1)))[0];
+      const when = g.len === 1 ? `Your longest break was one day, ${longDate(g.fromD)}.` : `Nothing from ${longDate(g.fromD)} to ${longDate(g.toD)}.`;
+      const what = !back.priv && shown(back.title, 60);
+      gapTxt = `${when} You came back with ${what ? `“${esc(what)}”` : `${lowerFirst(aBlock(back))} for ${T(back.ch)}`}.`;
+    }
+    const inRun = a.best.len > 1 ? a.saves.filter((s) => s.d >= a.best.from && s.d < dayAfter(a.best.to, 1)).length : 0;
+    add('Every day', `${sec('Every day of it')}<h2 class="head xl">${a.best.len === 1 ? 'Never two days in a row.' : `${a.best.len} days in a row.`}</h2>
+      ${line(a.best.len > 1 && `${longDate(a.best.from)} to ${longDate(a.best.to)}. ${plural(inRun, 'block')} in those ${a.best.len} days.`)}
+      ${line(gapTxt)}
       ${info([['Longest streak', `${a.best.len} ${a.best.len === 1 ? 'day' : 'days'}`], ['Longest silence', plural(a.gap.len, 'day')], ['Days you connected a block', fmt(a.byDay.size)]])}`,
       calendar(a));
 
     // channels
     const [topSlug, topN] = a.channelsRank[0];
-    const share = pct(topN, N);
-    const chQuip = share >= 50 ? `${share}% of everything went there. The other channels have noticed.`
-      : share >= 25 ? `${share}% of your year. A clear favourite, but you share.`
-      : `Only ${share}% went to the top one. Remarkably fair. Suspiciously fair.`;
-    add('Channels', `${sec('Where it all went')}<h2 class="head"${ch(topSlug).visibility === 'private' ? ` data-share="A private channel got ${fmt(topN)}."` : ''}>${esc(ch(topSlug).title)} got ${fmt(topN)}.</h2><p class="quip">${chQuip}</p>
+    const others = a.channelsRank.length - 1;
+    const chQuip = !others ? 'Every block went into the same channel.'
+      : others === 1 ? `The other ${fmt(N - topN)} went into ${T(a.channelsRank[1][0])}.`
+      : topN > N - topN ? `More than your other ${others} channels combined.`
+      : `${T(a.channelsRank[1][0])} came next with ${fmt(a.channelsRank[1][1])}.`;
+    add('Channels', `${sec('Where it all went')}<h2 class="head"${ch(topSlug).visibility === 'private' ? ` data-share="A private channel got ${fmt(topN)}."` : ''}>${esc(ch(topSlug).title)} got ${fmt(topN)}.</h2>${line(chQuip)}
       ${info(a.channelsRank.slice(0, 8).map(([s, v]) => [esc(ch(s).title), fmt(v)]))}`,
       `<div class="chans">${a.channelsRank.slice(0, 6).map(([s, v]) => chanCard(ch(s), v, `in ${YEAR}`)).join('')}</div>`);
 
     // new channels and lonely ones
     const lonely = a.channelsRank.filter(([, v]) => v === 1);
     const nc = a.newChannels.length;
-    const ncQuip = nc === 0 ? 'You know exactly where things go.'
-      : nc === 1 ? `Just the one. A careful parent.`
-      : nc >= 10 ? (a.daysSoFar / nc < 10 ? 'A new one every few days. Commitment is optional.' : `A new one every ${plural(Math.round(a.daysSoFar / 7 / nc), 'week')}. Commitment is optional.`)
-      : 'New ideas needed new homes.';
     const yearCount = Object.fromEntries(a.channelsRank);
-    add('New channels', `${sec('New channels')}<h2 class="head xl">${nc ? `${plural(nc, 'new channel')}.` : 'No new channels.'}</h2><p class="quip">${ncQuip}</p>
-      ${lonely.length ? `<p class="quip">${esc(ch(lonely[0][0]).title)} got exactly one block all year${lonely.length > 1 ? `, and so did ${lonely.length - 1} ${lonely.length - 1 === 1 ? 'other' : 'others'}` : ''}. ${lonely.length > 1 ? 'They are' : 'It is'} still waiting.</p>` : ''}
+    // filled in one sitting and left for a month or more; the longest left first
+    const oneDay = a.newChannels.map((c) => ({ c, l: a.saves.filter((s) => s.ch === c.slug) }))
+      .filter(({ l }) => l.length >= 5 && dayKey(l[0].d) === dayKey(l[l.length - 1].d) && a.daysSoFar - 1 - dayIndex(l[0].d) >= 30)
+      .sort((x, y) => x.l[0].d - y.l[0].d)[0];
+    const fullest = a.newChannels.slice().sort((x, y) => (yearCount[y.slug] || 0) - (yearCount[x.slug] || 0))[0];
+    const fullN = fullest ? yearCount[fullest.slug] || 0 : 0;
+    const ncQuip = oneDay ? `You filled ${esc(oneDay.c.title)} with ${fmt(oneDay.l.length)} blocks on ${longDate(oneDay.l[0].d)} and ${a.monthDone ? 'didn\'t add to it again that year' : 'haven\'t added to it since'}.`
+      : nc === 1 ? `You opened ${esc(fullest.title)} on ${longDate(new Date(fullest.created))}${fullN ? ` and gave it ${plural(fullN, 'block')}` : ''}.`
+      : fullN && a.newChannels.filter((c) => (yearCount[c.slug] || 0) === fullN).length === 1 ? `${esc(fullest.title)} got the most, ${plural(fullN, 'block')}.` : '';
+    add('New channels', `${sec('New channels')}<h2 class="head xl">${nc ? `${plural(nc, 'new channel')}.` : 'No new channels.'}</h2>${line(ncQuip)}
+      ${lonely.length ? `<p class="quip">${esc(ch(lonely[0][0]).title)} got exactly one block all year${lonely.length > 1 ? `, and so did ${lonely.length - 1} ${lonely.length - 1 === 1 ? 'other' : 'others'}` : ''}.</p>` : ''}
       ${nc ? info(a.newChannels.slice(0, 6).map((c) => { const d = new Date(c.created); return [esc(c.title), `${MONTHS[d.getMonth()].slice(0, 3)} ${d.getDate()}`]; }), 'Started') : ''}`,
       nc ? `<div class="chans">${a.newChannels.slice(0, 8).map((c) => chanCard(c, yearCount[c.slug] || 0, 'from you')).join('')}</div>` : '');
 
     // types
     const tm = Object.fromEntries(a.types);
     const imgP = pct(tm.Image || 0, N), linkP = pct(tm.Link || 0, N), embP = pct(tm.Embed || 0, N);
-    const typeHead = imgP >= 80 ? `${imgP}% images.` : linkP >= 40 ? `${linkP}% links.` : embP >= 40 ? `${embP}% videos.` : 'A little bit of everything.';
-    const typeQuip = imgP >= 80 ? 'You think in pictures. Words are for captions.'
-      : linkP >= 40 ? 'You save the internet one tab at a time, so you can finally close them.'
-      : embP >= 40 ? 'Are.na is your YouTube Watch Later now. It\'s nicer in here.'
-      : (tm.Text || 0) >= N * 0.15 ? 'A lot of text blocks. You write things down. Rare.'
-      : 'Images, links, files, notes. A balanced diet.';
+    const one = { Image: 'image', Link: 'link', Text: 'text block', Attachment: 'file', Embed: 'video' };
+    const kind = (t, v) => plural(v, one[t] || 'other block');
+    const [k1, k2] = a.types;
+    const typeHead = imgP >= 80 ? `${imgP}% images.` : linkP >= 40 ? `${linkP}% links.` : embP >= 40 ? `${embP}% videos.`
+      : k2 ? `${kind(...k1)}, ${kind(...k2)}.` : `${kind(...k1)}.`;
+    // the rarer kind, and where it ended up
+    const rare = a.types.slice(1).find(([t]) => t === 'Text') || (a.types.length > 1 ? a.types[a.types.length - 1] : null);
+    let typeQuip = '';
+    if (rare) {
+      const rl = a.saves.filter((s) => s.type === rare[0]), rt = topChan(rl);
+      typeQuip = `${kind(...k1)} and ${kind(...rare)}. ${rl.length === 1 ? `It's in ${T(rt.slug)}.` : rt.of === 1 ? `All ${fmt(rl.length)} are in ${T(rt.slug)}.` : rt.n > 1 ? `${fmt(rt.n)} of the ${fmt(rl.length)} are in ${T(rt.slug)}.` : ''}`;
+    }
     const names = { Image: 'Images', Link: 'Links', Text: 'Text', Attachment: 'Files', Embed: 'Embeds' };
     const sample = a.types.map(([t]) => a.saves.filter((s) => s.type === t).sort((x, y) => (y.img ? 1 : 0) - (x.img ? 1 : 0))[0]);
-    add('Kinds', `${sec('What kind of things')}<h2 class="head">${typeHead}</h2><p class="quip">${typeQuip}</p>
+    add('Kinds', `${sec('What kind of things')}<h2 class="head">${typeHead}</h2>${line(typeQuip)}
       ${info(a.types.map(([t, v]) => [esc(names[t] || t), fmt(v)]))}`,
       `<div class="blocks">${sample.map((s, i) => block({ ...s, title: '' }, false).replace('</div></div>', `</div><div class="cap">${esc(names[a.types[i][0]] || a.types[i][0])}</div></div>`)).join('')}</div>`);
 
     // colour: filled in by findColours() while you read
-    add('Your colours', `${sec('Your year in colour')}<h2 class="head">Mixing your colours…</h2>
-      <p class="quip">Reading the colours in your images, month by month.</p>
+    add('Your colours', `${sec('Your year in colour')}<h2 class="head">Reading your colours…</h2>
+      <p class="quip">Up to 12 images from each month.</p>
       <p class="lede" id="colour-progress"></p>`, '', { colour: true, wait: true });
 
     // people
     const ownP = pct(a.own, N);
-    const ownLine = ownP < 15 ? `Only ${fmt(a.own)} of your blocks were your own uploads. The rest you found. Curation is a craft.`
-      : ownP > 70 ? `${ownP}% you added yourself. Mostly a maker, occasionally a borrower.`
-      : `${fmt(a.own)} were yours, ${fmt(N - a.own)} you found on other people's channels.`;
+    const ownLine = !a.own ? 'None were your own uploads.' : a.own === N ? 'All of them were your own uploads.'
+      : `${fmt(a.own)} of your blocks were your own uploads. The other ${fmt(N - a.own)} you found on Are.na.`;
     if (a.makers.length && a.makers[0][1] >= 3) {
       const [mSlug, mN] = a.makers[0];
       const m = a.makerInfo[mSlug];
       const theirs = a.saves.filter((s) => s.maker?.slug === mSlug && s.img);
-      const mQuip = mN >= 25 ? 'At this point it\'s a collaboration. Maybe say hi.' : mN >= 10 ? 'You keep ending up in their channels. They know what they\'re doing.' : 'Your most borrowed-from. Good eye, both of you.';
-      add('People', `${sec('Whose eye you trusted')}<h2 class="head"${a.saves.some((s) => s.maker?.slug === mSlug && !s.priv) ? '' : ` data-share="${plural(mN, 'block')} from one person."`}>${plural(mN, 'block')} from ${esc(m.name || mSlug)}.</h2><p class="quip">${mQuip}</p><p class="quip">${ownLine}</p>
+      const fromThem = a.saves.filter((s) => s.maker?.slug === mSlug);
+      const mDays = new Set(fromThem.map((s) => dayKey(s.d))).size;
+      const mWhen = mDays === 1 ? `on one day, ${longDate(fromThem[0].d)}` : `on ${mDays} different days, starting ${longDate(fromThem[0].d)}`;
+      const mName = (m.name || mSlug).trim();
+      const mHidden = fromThem.every((s) => s.priv); // only in private channels: no name on a share
+      add('People', `${sec('Whose eye you trusted')}<h2 class="head"${a.saves.some((s) => s.maker?.slug === mSlug && !s.priv) ? '' : ` data-share="${plural(mN, 'block')} from one person."`}>${plural(mN, 'block')} from ${esc(m.name || mSlug)}.</h2>${line(`You connected ${esc(mName)}${/s$/i.test(mName) ? '\'' : '\'s'} blocks ${mWhen}.`, mHidden ? `Connected ${mWhen}.` : null)}${line(ownLine)}
         <p class="sec" style="margin-top:18px">Most connected from</p><ul class="people">${a.makers.slice(0, 5).map(([s, v]) => `<li>${avatar(a.makerInfo[s])}<b>${esc(a.makerInfo[s].name || s)}</b><span>${fmt(v)}</span></li>`).join('')}</ul>`,
         theirs.length ? blocks(spread(theirs, 9)) : '');
     } else {
-      add('People', `${sec('Whose blocks')}<h2 class="head">${ownP}% you added yourself.</h2><p class="quip">${ownP > 70 ? 'Mostly a maker, occasionally a borrower. You bring your own.' : ownLine}</p>
+      add('People', `${sec('Whose blocks')}<h2 class="head">${ownP}% you added yourself.</h2>${line(ownLine)}
         ${info([['Your own', fmt(a.own)], ['Found elsewhere', fmt(N - a.own)], ['From different people', fmt(a.makers.length)]])}`,
         blocks(spread(a.saves.filter((s) => s.maker?.slug === user.slug), 9)));
     }
@@ -563,8 +595,9 @@
     const src = a.sources.filter(([k]) => k);
     if (src.length) {
       const [sName, sN] = src[0];
-      const quip = SOURCE_QUIP[sName] ? SOURCE_QUIP[sName](sN) : `${esc(sName)} gave you ${fmt(sN)}. You clearly know where to look.`;
-      add('Sources', `${sec('Where you found it')}<h2 class="head">${esc(sName)}.</h2><p class="quip">${quip}</p>
+      const fromSrc = a.saves.filter((s) => sourceName(s.host) === sName);
+      const quip = `${plural(sN, 'block')} from ${esc(sName)}. ${wentInto(fromSrc)}`;
+      add('Sources', `${sec('Where you found it')}<h2 class="head">${esc(sName)}.</h2>${line(quip)}
         ${info([...src.slice(0, 6).map(([k, v]) => [esc(k), fmt(v)]), a.uploads && ['Your own files', fmt(a.uploads)]])}`,
         blocks(spread(a.saves.filter((s) => sourceName(s.host) === sName), 9)));
     }
@@ -573,8 +606,18 @@
     const multi = [...a.blocks.values()].filter((b) => b.chans.size > 1).sort((x, y) => y.chans.size - x.chans.size);
     if (multi.length) {
       const b = multi[0];
+      const puts = a.saves.filter((s) => s.id === b.id);
+      const p0 = puts[0].d, p1 = puts[puts.length - 1].d;
+      const into = [...b.chans].map(T);
+      const intoTxt = into.length > 3 ? `${into.slice(0, 2).join(', ')} and ${into.length - 2} others` : `${into.slice(0, -1).join(', ')} and ${into[into.length - 1]}`;
+      const both = into.length === 2 ? 'both' : 'all';
+      const apart = dayKey(p0) !== dayKey(p1);
+      const multiWhen = apart ? `The first on ${longDate(p0)}, the last on ${longDate(p1)}.`
+        : `${both} ${clock(p0) === clock(p1) ? `at ${clock(p0)} ` : ''}on ${longDate(p0)}.`;
+      const multiQuip = `${intoTxt}${apart ? '.' : ','} ${multiWhen}`;
+      const multiShare = [...b.chans].some((c) => privSlugs.has(c)) ? multiWhen[0].toUpperCase() + multiWhen.slice(1) : null; // skip the names if one is private
       add('Couldn\'t decide', `${sec('Couldn\'t decide')}<h2 class="head">This one went into ${b.chans.size} channels.</h2>
-        <p class="quip">${b.chans.size >= 4 ? 'You could not pick, so you did not.' : 'Some things belong in two places at once.'}</p>
+        ${line(multiQuip, multiShare)}
         ${info([...[...b.chans].map((c) => [esc(ch(c).title), '']), ['Blocks in more than one', fmt(multi.length)]])}`,
         blocks([b], 'solo'));
     }
@@ -582,8 +625,9 @@
     // a word that kept coming back
     if (a.words.length && a.words[0][1] >= 3) {
       const [w, wn] = a.words[0];
-      const withW = a.saves.filter((s) => !s.priv && s.title.toLowerCase().includes(w));
-      add('A word', `${sec('A word that kept coming back')}<h2 class="head">“${esc(w)}”</h2><p class="quip">showed up in ${fmt(wn)} titles. Something's going on there.</p>
+      const withW = a.saves.filter((s) => !s.priv && !fileish(s.title) && s.title.toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '').split(/[^a-zà-ÿ']+/).includes(w));
+      const wt = topChan(withW);
+      add('A word', `${sec('A word that kept coming back')}<h2 class="head">“${esc(w)}”</h2>${line(`In ${fmt(wn)} titles. ${wt.of === 1 ? `All of them are in ${T(wt.slug)}.` : wt.n > 1 ? `${fmt(wt.n)} of them are in ${T(wt.slug)}.` : ''}`)}
         ${info(a.words.slice(0, 6).map(([x, c]) => [esc(x), fmt(c)]), 'Most used in titles')}`,
         blocks(spread(withW, 9)));
     }
@@ -591,7 +635,7 @@
     // latest
     const last = a.saves[a.saves.length - 1];
     add('The latest', `${sec('The latest')}<h2 class="head"${last.priv ? ` data-share="${aBlock(last)}"` : ''}>${esc(shown(last.title) || aBlock(last))}</h2>
-      <p class="quip">${new Date().getFullYear() === YEAR ? 'Your most recent one. The year isn\'t over and neither are you.' : 'The last block of the year. A fitting send-off.'}</p>
+      ${line(`${longDate(last.d)}, ${clock(last.d)}, into ${T(last.ch)}.`)}
       ${info([['Date', longDate(last.d)], ['Time', clock(last.d)], ['Into', esc(ch(last.ch).title)]])}`,
       blocks([last], 'solo', false));
 
@@ -606,8 +650,9 @@
 
     // summary
     const srcTop = src[0]?.[0];
+    const ends = (s) => { const t = !s.priv && shown(s.title, 50); return t ? `“${esc(t)}”` : `${lowerFirst(aBlock(s))} in ${T(s.ch)}`; };
     const mTop = a.makers[0] && a.makers[0][1] >= 3 ? a.makerInfo[a.makers[0][0]] : null;
-    add('Your year', `${sec(`${esc(user.name || user.slug)} · ${YEAR}`)}<h2 class="head xl">${plural(N, 'block')} in ${YEAR}.</h2><p class="quip">All connected on Are.na, one at a time.</p>
+    add('Your year', `${sec(`${esc(user.name || user.slug)} · ${YEAR}`)}<h2 class="head xl">${plural(N, 'block')} in ${YEAR}.</h2>${line(dayKey(first.d) !== dayKey(last.d) && `From ${ends(first)} on ${longDate(first.d)} to ${ends(last)} on ${longDate(last.d)}.`)}
       ${info([['Top channel', esc(ch(topSlug).title)], ['Busiest month', MONTHS[top]], ['Biggest day', `${longDate(bigD)}, ${fmt(n)}`], ['Your hour', hourName(peak)], ['Longest streak', plural(a.best.len, 'day')], srcTop && ['Top source', esc(srcTop)], mTop && ['Most connected from', esc(mTop.name || mTop.slug)]])}
       <div class="links"><a class="btn go" href="https://www.are.na/${esc(user.slug)}" target="_blank" rel="noopener" style="text-decoration:none">Open your Are.na</a><button class="btn" type="button" data-share>Share this</button><button class="btn" type="button" data-restart>See it again</button><button class="btn" type="button" data-other>Sign out</button></div>`,
       `<div class="mosaic">${spread(a.saves.filter((s) => s.img), 16).map((s) => `<div${privSlugs.has(s.ch) ? ' data-priv' : ''}><img crossorigin="anonymous" src="${esc(s.img)}" alt="" loading="lazy"></div>`).join('')}</div>`);
@@ -748,7 +793,7 @@
     const count = (list) => { const m = new Map(); list.forEach((c) => { const n = colourName(c); m.set(n, (m.get(n) || 0) + 1); }); return [...m].sort((x, y) => y[1] - x[1]); };
     const all = months.flat();
     if (!all.length) {
-      el.querySelector('.side').innerHTML = `${sec('Your year in colour')}<h2 class="head">Mostly words, it turns out.</h2><p class="quip">Not enough images this year to read a colour. Very literary of you.</p>`;
+      el.querySelector('.side').innerHTML = `${sec('Your year in colour')}<h2 class="head">No colours to read.</h2><p class="quip">None of your images outside private channels could be read for a colour this year.</p>`;
       el.removeAttribute('data-wait');
       return;
     }
@@ -757,16 +802,19 @@
     const yearTop = ranked[0][0];
     const yearColour = ranked.find(([n]) => !NEUTRAL.has(n))?.[0];
     const monthTops = months.map((row) => (row.length ? count(row)[0][0] : null));
+    // no tie for first that month, so "more than any other" is true
+    const leads = (m) => { const c = count(months[m]); return c.length < 2 || c[0][1] > c[1][1]; };
     // a month worth pointing out went an actual colour, different from the year's
-    const vivid = monthTops.map((n, m) => ({ n, m })).find((x) => x.n && x.n !== yearTop && x.n !== yearColour && !NEUTRAL.has(x.n));
-    const article = /^[aeiou]/.test(yearTop) ? 'an' : 'a';
-    const quip = vivid ? `${MONTHS[vivid.m]} went ${vivid.n}, though. Something happened in ${MONTHS[vivid.m]}.` : `It barely changed all year. ${article[0].toUpperCase() + article.slice(1)} ${yearTop} kind of person.`;
+    const vivid = monthTops.map((n, m) => ({ n, m })).find((x) => x.n && x.n !== yearTop && x.n !== yearColour && !NEUTRAL.has(x.n) && months[x.m].length >= 4 && leads(x.m));
+    const led = monthTops.filter((n, m) => n === yearTop && leads(m)).length, read = monthTops.filter(Boolean).length;
+    const quip = vivid ? `In ${MONTHS[vivid.m]}, ${vivid.n} came up more than any other colour.`
+      : led && read > 1 ? `${yearTop[0].toUpperCase() + yearTop.slice(1)} came up most in ${led} of ${read} months.` : '';
     const sorted = months.map((row) => row.slice().sort((x, y) => hsl(x)[0] - hsl(y)[0] || hsl(x)[2] - hsl(y)[2]));
     const headline = NEUTRAL.has(yearTop)
-      ? (yearColour ? `Your ${YEAR} was mostly ${yearTop}, with a lot of ${yearColour}.` : `Your ${YEAR} was mostly ${yearTop}. A minimalist.`)
+      ? (yearColour ? `Your ${YEAR} was mostly ${yearTop}, with a lot of ${yearColour}.` : `Your ${YEAR} was mostly ${yearTop}.`)
       : `Your ${YEAR} was mostly ${yearTop}.`;
     el.querySelector('.side').innerHTML = `${sec('Your year in colour')}<h2 class="head xl">${headline}</h2>
-      <p class="quip">${quip}</p>
+      ${quip ? `<p class="quip">${quip}</p>` : ''}
       ${info(monthTops.map((n, m) => n && [MONTHS[m], n]).filter(Boolean).slice(0, 12))}`;
     el.querySelector('.main').innerHTML = `<div class="palette">${sorted.map((row, m) => `<div class="pal-row"><span>${MONTHS[m].slice(0, 3)}</span><div>${row.map((c) => `<i style="background:rgb(${c.join(',')})"></i>`).join('')}</div></div>`).join('')}</div>`;
     el.removeAttribute('data-wait');
@@ -780,9 +828,9 @@
   let twinRun = 0;
   async function findTwin(a) {
     const my = ++twinRun;
-    const key = `arena-wrapped:twin:v4:${a.user.slug}:${YEAR}`;
+    const key = `arena-wrapped:twin:v5:${a.user.slug}:${YEAR}`;
     const cached = tryStore(() => JSON.parse(sessionStorage.getItem(key)));
-    if (cached) return renderTwin(a, cached);
+    if (cached) { renderTwin(a, cached); renderSavedYou(a, cached); return; }
     const all = [...a.blocks.values()].filter((b) => !b.priv);
     const found = all.filter((b) => b.maker && b.maker.slug !== a.user.slug);
     const own = all.filter((b) => b.maker?.slug === a.user.slug);
@@ -874,6 +922,7 @@
       checked: done,
       list: cands.slice(0, 3).map((t) => ({
         user: t.user, ids: [...t.ids], channels: t.channels,
+        topN: Math.max(0, ...Object.values(t.chans)),
         topChan: Object.entries(t.chans).sort((x, y) => y[1] - x[1])[0]?.[0] || '',
       })),
     };
@@ -887,11 +936,11 @@
     const top = res.savedBy[0];
     let side, main = '';
     if (!res.ownChecked) {
-      side = `${sec('Who saved you')}<h2 class="head">You collect, you don't upload.</h2>
-        <p class="quip">Nothing of yours went up publicly this year, so nobody could save it. The mystery continues.</p>`;
+      side = `${sec('Who saved you')}<h2 class="head">No uploads of your own this year.</h2>
+        <p class="quip">This counts blocks you added yourself, outside private channels.</p>`;
     } else if (!top) {
-      side = `${sec('Who saved you')}<h2 class="head">Nobody saved your blocks. Yet.</h2>
-        <p class="quip">Of the ${plural(res.ownChecked, 'upload')} we checked, none ended up in someone else's channel. Early work is like that.</p>`;
+      side = `${sec('Who saved you')}<h2 class="head">We didn't find your blocks elsewhere.</h2>
+        <p class="quip">${res.ownChecked === 1 ? 'The one upload we checked isn\'t' : `None of the ${fmt(res.ownChecked)} uploads we checked are`} in anyone else's public channel.</p>`;
     } else {
       const most = res.mostSaved.map(([id, n]) => ({ b: a.blocks.get(id), n })).filter((x) => x.b);
       side = `${sec('Who saved you')}<h2 class="head xl">${plural(res.saverCount, 'person', 'people')} saved your blocks.</h2>
@@ -911,15 +960,13 @@
     const t = res.list[0];
     let side, main = '';
     if (!t) {
-      side = `${sec('Your Are.na twin')}<h2 class="head">No twin. Not this year.</h2>
-        <p class="quip">Nobody else saved more than one of the same things as you. Your taste is, frankly, unrepeatable.</p>
+      side = `${sec('Your Are.na twin')}<h2 class="head">No twin this year.</h2>
+        <p class="quip">Nobody else saved more than one of the ${fmt(res.checked)} blocks we checked.</p>
         ${info([['Blocks checked', fmt(res.checked)]])}`;
     } else {
       const n = t.ids.length;
       const shared = t.ids.map((id) => a.blocks.get(id)).filter(Boolean);
-      const quip = n >= 10 ? 'You keep arriving at the same things. Neither of you knows.'
-        : n >= 4 ? 'Same eye, different channels. Neither of you knows.'
-        : 'A small overlap, but a telling one.';
+      const theirs = t.topChan ? ` ${t.topN >= n ? 'Theirs are' : `${fmt(t.topN)} of theirs ${t.topN === 1 ? 'is' : 'are'}`} in ${t.topChan}.` : '';
       const rest = res.list.slice(1);
       const nm = t.user.name.trim();
       const said = /[.!?]$/.test(nm) ? nm : `${nm}.`;
@@ -927,8 +974,7 @@
       el.dataset.sharePost = `My Are.na twin is ${said}`;
       el.dataset.shareCaption = `${plural(n, 'block')} we both saved`;
       side = `${sec('Your Are.na twin')}<h2 class="head one" data-share="${esc(`My Are.na twin is ${said}`)}">Your Are.na twin is ${esc(said)}</h2>
-        <p class="quip" data-share="${esc(`We saved the same ${plural(n, 'block')} this year. Neither of us knew.`)}">You both saved the same ${plural(n, 'block')} this year. ${quip}</p>
-        ${t.topChan ? `<p class="quip">They keep them in ${esc(t.topChan)}.</p>` : ''}
+        <p class="quip" data-share="${esc(`We both saved the same ${plural(n, 'block')}.${theirs}`)}">You both saved the same ${plural(n, 'block')}.${esc(theirs)}</p>
         ${rest.length ? `<p class="sec" style="margin-top:18px">Also close</p><ul class="people">${rest.map((x) => `<li>${avatar(x.user)}<b>${esc(x.user.name)}</b><span>${fmt(x.ids.length)} shared</span></li>`).join('')}</ul>` : ''}
         ${info([['Shared blocks', fmt(n)], ['Their channels', fmt(t.channels)], ['Blocks checked', `${fmt(res.checked)} of ${fmt(a.blocks.size)}`]])}
         <div class="links"><a class="btn" href="https://www.are.na/${esc(t.user.slug)}" target="_blank" rel="noopener">See their Are.na</a></div>`;
